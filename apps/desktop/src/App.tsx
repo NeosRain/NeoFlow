@@ -1,4 +1,5 @@
 import type { Takeover } from "./model/settings";
+import { poll } from "./poll";
 import { runState } from "./runState";
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -341,19 +342,16 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
   useEffect(() => {
     if (page !== "library" && page !== "hotkeys" && page !== "agent") return;
     let active = true;
-    let timer: number;
-    async function read() {
+    const stop = poll(async () => {
       try {
         const result = await runState<ListView>("list");
         if (active) { setView(result); setError(""); }
       } catch (e) {
         if (active) setError(String(e));
-      } finally {
-        if (active && page === "library") timer = window.setTimeout(read, 3000);
       }
-    }
-    read();
-    return () => { active = false; clearTimeout(timer); };
+      return page === "library" ? 3000 : undefined;
+    });
+    return () => { active = false; stop(); };
   }, [revision, page]);
 
   const perform: Action = async (app, action) => {

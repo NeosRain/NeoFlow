@@ -852,4 +852,68 @@ mod tests {
             "{error}"
         );
     }
+
+    // 用系统自带的 cmd.exe 副本当软件，路径在临时目录里，不会和真实进程混淆。
+    #[cfg(windows)]
+    fn real_program(args: &str) -> (tempfile::TempDir, Home, PathBuf) {
+        let (tmp, home, dir) = app("");
+        let root = std::env::var_os("SystemRoot").unwrap();
+        let exe = dir.join("app/demo.exe");
+        fs::copy(Path::new(&root).join("System32/cmd.exe"), &exe).unwrap();
+        let manifest = BASE.replace("\"demo.exe\"", &format!("\"demo.exe\"\nargs={args}"));
+        fs::write(dir.join("aineo.toml"), manifest).unwrap();
+        (tmp, home, exe)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn 同一批查询看同一时刻的进程() {
+        // 场景：一批查询中途有软件启动，这批仍按开始时算，下一批才看到（issue #019）
+        use crate::toggle::BatchHost;
+        let (_tmp, home, exe) = real_program("[]");
+        let batch = BatchHost::default();
+        assert_eq!(
+            try_status_with_host(&home, &batch, "demo").unwrap(),
+            RunState::Stopped
+        );
+        let mut child = Command::new(&exe)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let same = try_status_with_host(&home, &batch, "demo");
+        let next = try_status_with_host(&home, &BatchHost::default(), "demo");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(same.unwrap(), RunState::Stopped);
+        assert!(matches!(next.unwrap(), RunState::Running { pid, .. } if pid == child.id()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn 批量查询不误删刚启动的记录() {
+        // 场景：取完进程表后 aineo 启动了软件，状态是运行中，运行记录还在（issue #019）
+        use crate::toggle::BatchHost;
+        let (_tmp, home, _) = real_program(r#"["/D", "/C", "ping", "-n", "20", "127.0.0.1"]"#);
+        let batch = BatchHost::default();
+        assert_eq!(
+            try_status_with_host(&home, &batch, "demo").unwrap(),
+            RunState::Stopped
+        );
+        launch(&home, "demo", Mode::Detached).unwrap();
+        let state = try_status_with_host(&home, &batch, "demo").unwrap();
+        let recorded = home.apps_dir().join("demo/logs/run.json").exists();
+        stop(&home, "demo").unwrap();
+        assert!(
+            matches!(
+                state,
+                RunState::Running {
+                    external: false,
+                    ..
+                }
+            ),
+            "{state:?}"
+        );
+        assert!(recorded);
+    }
 }

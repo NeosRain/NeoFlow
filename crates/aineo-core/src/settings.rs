@@ -169,7 +169,7 @@ pub(crate) fn boolean(app: &App, id: &str) -> Result<Option<bool>> {
     Ok(effective(doc.as_ref(), s).0.as_bool())
 }
 pub fn describe(home: &Home, id: &str) -> Result<AppSettings> {
-    describe_with_host(home, &SystemHost, id)
+    describe_with_host(home, &crate::toggle::BatchHost::default(), id)
 }
 pub fn describe_with_host(home: &Home, host: &dyn Host, id: &str) -> Result<AppSettings> {
     let app = registry::info(home, id)?;

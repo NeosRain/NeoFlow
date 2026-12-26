@@ -608,9 +608,10 @@ impl Server {
         self.read(|home| {
             let mut scan = registry::scan(home);
             let mut apps = Vec::new();
+            let host = toggle::BatchHost::default();
             for app in scan.apps {
                 let m = app.manifest;
-                let state = match launch::try_status(home, &m.id) {
+                let state = match launch::try_status_with_host(home, &host, &m.id) {
                     Ok(state) => state,
                     Err(error) => {
                         scan.errors.push(registry::ScanError {

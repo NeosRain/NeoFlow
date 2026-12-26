@@ -1,6 +1,11 @@
 use super::{Autostart, Candidate, Home, Host, Path, Result, invalid};
 use crate::{launch, registry::io_error};
-use std::process::Command;
+use std::{
+    cell::{RefCell, RefMut},
+    collections::HashMap,
+    path::PathBuf,
+    process::Command,
+};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 pub struct SystemHost;
@@ -34,7 +39,7 @@ pub(crate) fn execute(cmd: &mut Command) -> Result<String> {
     Ok(crate::oem::decode(&out.stdout).trim().to_owned())
 }
 
-// 用任务计划程序和注册表的类型化属性查询，避免依赖本地化的命令输出。
+// 用任务计划程序的类型化属性查询，避免依赖本地化的命令输出。
 // 名称只经环境变量传递，不拼进脚本。
 fn query(name: &str, script: &str) -> Result<bool> {
     let result = execute(
@@ -73,13 +78,18 @@ pub(super) fn command_line(exe: &Path, args: &[String]) -> String {
     cmd
 }
 
-fn candidates(exe: &Path) -> Result<Vec<Candidate>> {
-    let mut system = System::new().map_err(|e| invalid(exe, format!("无法查询进程：{e}")))?;
+fn process_table() -> Result<System> {
+    let mut system =
+        System::new().map_err(|e| invalid(Path::new("进程表"), format!("无法查询进程：{e}")))?;
     system.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
         ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
     );
+    Ok(system)
+}
+
+fn candidates(system: &mut System, exe: &Path) -> Result<Vec<Candidate>> {
     let normalize = |path: &Path| {
         dunce::simplified(path)
             .to_string_lossy()
@@ -141,7 +151,7 @@ pub(super) fn started_at(pid: u32) -> Result<Option<u64>> {
 
 impl Host for SystemHost {
     fn processes(&self, exe: &Path) -> Result<Vec<Candidate>> {
-        candidates(exe)
+        candidates(&mut process_table()?, exe)
     }
 
     #[cfg(windows)]
@@ -193,10 +203,15 @@ if ($level -notin @('Highest','Limited','0','1')) { throw "计划任务权限未
                 name,
                 r#"$ErrorActionPreference='Stop'; $s=New-Object -ComObject Schedule.Service; $s.Connect(); $s.GetFolder('\').GetTask($env:AINEO_QUERY_NAME).Enabled"#,
             ),
-            Autostart::RunKey(name) => query(
+            #[cfg(windows)]
+            Autostart::RunKey(name) => has_value(
+                &winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER),
+                r"Software\Microsoft\Windows\CurrentVersion\Run",
                 name,
-                r#"$ErrorActionPreference='Stop'; $k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run'); ($null -ne $k -and $k.GetValueNames() -contains $env:AINEO_QUERY_NAME)"#,
-            ),
+            )
+            .map_err(|e| invalid(Path::new(name), format!("无法读取自启状态：{e}"))),
+            #[cfg(not(windows))]
+            Autostart::RunKey(name) => Err(invalid(Path::new(name), "只有 Windows 支持注册表自启")),
         }
     }
     fn enable(&self, source: &Autostart, on: bool, command: &str) -> Result<()> {
@@ -233,5 +248,96 @@ if ($level -notin @('Highest','Limited','0','1')) { throw "计划任务权限未
     fn launch(&self, home: &Home, id: &str) -> Result<()> {
         launch::launch(home, id, launch::Mode::Detached)?;
         Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn has_value(root: &winreg::RegKey, key: &str, name: &str) -> std::io::Result<bool> {
+    match root.open_subkey(key).and_then(|k| k.get_raw_value(name)) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// 一批查询共用第一次用到时的进程表。只在一次列表、菜单等查询内使用，不能长期持有。
+#[derive(Default)]
+pub struct BatchHost {
+    table: RefCell<Option<System>>,
+    // 每个程序的命令行只读一次。
+    found: RefCell<HashMap<PathBuf, Vec<Candidate>>>,
+}
+
+impl BatchHost {
+    fn table(&self) -> Result<RefMut<'_, System>> {
+        let mut table = self.table.borrow_mut();
+        if table.is_none() {
+            *table = Some(process_table()?);
+        }
+        Ok(RefMut::map(table, |t| t.as_mut().expect("进程表刚刚取过")))
+    }
+}
+
+impl Host for BatchHost {
+    fn processes(&self, exe: &Path) -> Result<Vec<Candidate>> {
+        if let Some(found) = self.found.borrow().get(exe) {
+            return Ok(found.clone());
+        }
+        let found = candidates(&mut *self.table()?, exe)?;
+        self.found
+            .borrow_mut()
+            .insert(exe.to_owned(), found.clone());
+        Ok(found)
+    }
+    fn started_at(&self, pid: u32) -> Result<Option<u64>> {
+        let known = self
+            .table()?
+            .process(sysinfo::Pid::from_u32(pid))
+            .map(sysinfo::Process::start_time);
+        // 表里没有的可能是取表之后才启动的，必须现查，否则会误删它的运行记录。
+        match known {
+            Some(time) => Ok(Some(time)),
+            None => started_at(pid),
+        }
+    }
+    fn kill_tree(&self, pid: u32) -> Result<()> {
+        SystemHost.kill_tree(pid)
+    }
+    fn kill(&self, pid: u32) -> Result<()> {
+        SystemHost.kill(pid)
+    }
+    fn can_change_task(&self, name: &str) -> Result<bool> {
+        SystemHost.can_change_task(name)
+    }
+    fn enabled(&self, source: &Autostart) -> Result<bool> {
+        SystemHost.enabled(source)
+    }
+    fn enable(&self, source: &Autostart, on: bool, command: &str) -> Result<()> {
+        SystemHost.enable(source, on, command)
+    }
+    fn task(&self, name: &str, run: bool) -> Result<()> {
+        SystemHost.task(name, run)
+    }
+    fn launch(&self, home: &Home, id: &str) -> Result<()> {
+        SystemHost.launch(home, id)
+    }
+    fn launch_direct(&self, home: &Home, app: &crate::registry::App) -> Result<Option<u32>> {
+        SystemHost.launch_direct(home, app)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 按名称查注册表项() {
+        // 场景：查自启项，名称大小写不同也算有，没有这一项或这个位置时算关（issue #019）
+        let root = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
+        let key = r"Software\Microsoft\Windows\CurrentVersion";
+        assert!(has_value(&root, key, "ProgramFilesDir").unwrap());
+        assert!(has_value(&root, key, "programfilesdir").unwrap());
+        assert!(!has_value(&root, key, "aineo-不存在").unwrap());
+        assert!(!has_value(&root, r"Software\aineo-不存在", "demo").unwrap());
     }
 }

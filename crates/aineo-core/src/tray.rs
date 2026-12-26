@@ -82,7 +82,7 @@ pub fn tooltip(running: usize, updates: usize) -> String {
 }
 
 pub fn menu(home: &Home) -> Vec<TrayApp> {
-    menu_with_host(home, &toggle::SystemHost)
+    menu_with_host(home, &toggle::BatchHost::default())
 }
 pub fn menu_with_host(home: &Home, host: &dyn toggle::Host) -> Vec<TrayApp> {
     let scan = registry::scan(home);

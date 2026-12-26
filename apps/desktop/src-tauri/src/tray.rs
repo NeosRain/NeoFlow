@@ -6,7 +6,7 @@ use std::{
     collections::HashMap,
     sync::{
         Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 use tauri::{
@@ -50,8 +50,27 @@ pub(super) fn show(app: &AppHandle) -> Result<(), String> {
     window
         .show()
         .and_then(|_| window.unminimize())
+        .and_then(|_| sync_webview(app))
         .and_then(|_| window.set_focus())
         .map_err(|e| format!("打开 aineo 失败：{e}"))
+}
+
+/// WebView2 不会自己发现窗口最小化或隐藏，要由这里告诉它，页面的 `document.hidden` 才准。
+fn sync_webview(app: &AppHandle) -> tauri::Result<()> {
+    static SHOWN: AtomicBool = AtomicBool::new(true);
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    let shown = window.is_visible()? && !window.is_minimized()?;
+    if SHOWN.swap(shown, Ordering::Relaxed) == shown {
+        return Ok(());
+    }
+    let webview: &tauri::Webview = window.as_ref();
+    if shown {
+        webview.show()
+    } else {
+        webview.hide()
+    }
 }
 fn report(app: &AppHandle, error: impl std::fmt::Display) {
     eprintln!("托盘操作失败：{error}");
@@ -65,6 +84,12 @@ fn report(app: &AppHandle, error: impl std::fmt::Display) {
 
 pub fn window_event(window: &tauri::Window, event: &WindowEvent) {
     if window.label() == "main"
+        && matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(_))
+        && let Err(e) = sync_webview(window.app_handle())
+    {
+        eprintln!("同步页面可见状态失败：{e}");
+    }
+    if window.label() == "main"
         && let WindowEvent::CloseRequested { api, .. } = event
     {
         match prefs::load(&window.state::<Home>()) {
@@ -77,7 +102,10 @@ pub fn window_event(window: &tauri::Window, event: &WindowEvent) {
             _ => {}
         }
         api.prevent_close();
-        if let Err(e) = window.hide() {
+        if let Err(e) = window
+            .hide()
+            .and_then(|_| sync_webview(window.app_handle()))
+        {
             report(window.app_handle(), e);
         }
     }
@@ -452,6 +480,8 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     if crate::should_show(&args) {
         show(app.handle())?;
+    } else {
+        sync_webview(app.handle())?;
     }
     Ok(())
 }
