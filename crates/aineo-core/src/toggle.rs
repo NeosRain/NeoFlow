@@ -12,7 +12,7 @@ use crate::{
     settings,
 };
 use std::path::{Path, PathBuf};
-pub use system::SystemHost;
+pub use system::{BatchHost, SystemHost};
 
 #[derive(Clone, Default)]
 pub struct Candidate {

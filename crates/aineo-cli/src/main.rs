@@ -665,7 +665,7 @@ fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         Command::Hotkeys { json } => {
-            let view = hotkeys::overview(&home, &toggle::SystemHost);
+            let view = hotkeys::overview(&home, &toggle::BatchHost::default());
             if json {
                 println!("{}", serde_json::to_string_pretty(&view)?);
             } else {
@@ -863,9 +863,10 @@ fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
         Command::List { json } => {
             let mut scan = registry::scan(&home);
             let mut apps = Vec::new();
+            let host = toggle::BatchHost::default();
             for app in scan.apps {
                 let m = app.manifest;
-                let state = match launch::try_status(&home, &m.id) {
+                let state = match launch::try_status_with_host(&home, &host, &m.id) {
                     Ok(state) => state,
                     Err(error) => {
                         scan.errors.push(registry::ScanError {

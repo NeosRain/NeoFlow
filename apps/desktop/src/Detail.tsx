@@ -1,4 +1,5 @@
 import type { Takeover } from "./model/settings";
+import { poll } from "./poll";
 import { runState } from "./runState";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -104,20 +105,17 @@ export function Detail({ updates, showActivity, takeover, setTakeover, categorie
   const [remove, confirm] = useState<Removal>();
   useEffect(() => {
     let active = true;
-    let timer: number;
-    async function read() {
+    const stop = poll(async () => {
       let again = running;
       try {
         const result = await runState<AppDetail>("detail", id);
         if (active) { setApp(result); setError(""); again = result.running; }
       } catch (e) {
         if (active) setError(String(e));
-      } finally {
-        if (active && again) timer = window.setTimeout(read, 2000);
       }
-    }
-    read();
-    return () => { active = false; clearTimeout(timer); };
+      return again ? 2000 : undefined;
+    });
+    return () => { active = false; stop(); };
   }, [id, revision, running]);
 
   function open(source: boolean) {

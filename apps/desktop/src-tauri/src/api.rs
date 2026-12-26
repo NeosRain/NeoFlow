@@ -32,8 +32,12 @@ pub struct AppView {
     pub external: bool,
 }
 
-fn summary(home: &Home, manifest: Manifest) -> Result<AppView, registry::Error> {
-    let state = launch::try_status(home, &manifest.id)?;
+fn summary(
+    home: &Home,
+    host: &dyn toggle::Host,
+    manifest: Manifest,
+) -> Result<AppView, registry::Error> {
+    let state = launch::try_status_with_host(home, host, &manifest.id)?;
     Ok(AppView {
         id: manifest.id,
         name: manifest.name,
@@ -59,9 +63,10 @@ pub fn open_ui(home: &Home, id: &str) -> Result<(), String> {
 pub fn list(home: &Home) -> ListView {
     let registry::Scan { apps, mut errors } = registry::scan(home);
     let mut views = Vec::new();
+    let host = toggle::BatchHost::default();
     for app in apps {
         let folder = app.manifest.id.clone();
-        match summary(home, app.manifest) {
+        match summary(home, &host, app.manifest) {
             Ok(view) => views.push(view),
             Err(error) => errors.push(ScanError {
                 folder,
@@ -117,7 +122,7 @@ pub fn detail(home: &Home, id: &str) -> Result<AppDetail, String> {
         program: manifest.run.program.clone(),
         args: manifest.run.args.clone(),
         cwd: manifest.run.cwd.clone(),
-        app: summary(home, manifest).map_err(|e| e.to_string())?,
+        app: summary(home, &toggle::SystemHost, manifest).map_err(|e| e.to_string())?,
         source_location,
         logs,
     })
@@ -262,7 +267,7 @@ pub fn run_action(home: &Home, id: &str, key: &str) -> Result<action::ActionOutc
 }
 
 pub fn hotkeys_overview(home: &Home) -> hotkeys::Overview {
-    hotkeys::overview(home, &toggle::SystemHost)
+    hotkeys::overview(home, &toggle::BatchHost::default())
 }
 
 pub fn hotkeys_check(

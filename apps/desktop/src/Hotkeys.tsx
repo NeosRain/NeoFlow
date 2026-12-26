@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { poll } from "./poll";
 import { Search16Regular } from "@fluentui/react-icons";
 import { t } from "./i18n";
 import { iconColor, type AppView } from "./model/apps";
@@ -463,32 +464,18 @@ export function Hotkeys({ apps, restart, notify }: {
   editing.current = target !== undefined;
 
   useEffect(() => {
-    if (typeof document === "undefined" || typeof window === "undefined") return;
     let active = true;
-    let timer: number | undefined;
-    async function read() {
-      if (typeof document !== "undefined" && document.hidden) {
-        if (active) timer = window.setTimeout(read, 3000);
-        return;
-      }
-      if (editing.current) {
-        if (active) timer = window.setTimeout(read, 3000);
-        return;
-      }
+    const stop = poll(async () => {
+      if (editing.current) return 3000;
       try {
         const result = await invoke<HotkeyOverview>("hotkeys_overview");
         if (active) { setOverview(result); setError(""); }
       } catch (e) {
         if (active) setError(t("hotkeyLoadFailed") + " · " + String(e));
-      } finally {
-        if (active) timer = window.setTimeout(read, 3000);
       }
-    }
-    void read();
-    return () => {
-      active = false;
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
+      return 3000;
+    });
+    return () => { active = false; stop(); };
   }, [revision]);
 
   function changeView(next: HotkeyView) {
