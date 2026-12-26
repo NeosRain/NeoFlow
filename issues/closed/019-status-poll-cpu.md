@@ -6,4 +6,6 @@
 - 现场：真机登记 10 个软件。按线程量，开销在处理命令的工作线程上。
 - 模块：`apps/desktop/src/App.tsx`（每 3 秒调 `list`）、`crates/aineo-core/src/launch.rs`（`try_status_with_host`）、`crates/aineo-core/src/hotkeys.rs`（`overview_with`）
 - 根因（读代码推断，未实测）：每个软件各查一遍进程，软件越多越慢。另外「我的软件」页没判断窗口是否可见，收进托盘后可能仍在刷新；「快捷键」页已判断。
-- 状态：修复中，规格见 status-poll-cpu
+- 根因已实测：每个软件各建一次进程表，每次 23ms；窗口最小化或隐藏时没告诉 WebView2，页面不知道自己看不见
+- 状态：已修（8ca65b3），测试版在真机量过：最小化约 9% → 2.2%，收进托盘 1.8%，窗口可见约 6%
+- 测试：`launch::tests::同一批查询看同一时刻的进程`、`launch::tests::批量查询不误删刚启动的记录`、`toggle::system::tests::按名称查注册表项`、`poll.test.ts`
