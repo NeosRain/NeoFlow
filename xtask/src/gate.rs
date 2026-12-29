@@ -69,6 +69,7 @@ fn steps(root: &Path) -> Vec<Step> {
 pub fn run() -> Res {
     let root = repo_root()?;
     let main = main_root(&root)?;
+    let _guard = crate::session::lock(&main, "heavy-work")?;
     let branch = git(&root, &["rev-parse", "--abbrev-ref", "HEAD"])?
         .trim()
         .to_string();

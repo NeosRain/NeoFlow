@@ -36,6 +36,10 @@ pub fn run(args: &[String]) -> Res {
         )
         .map_err(|_| format!("规格 {spec}/{name} 不存在或还没提交到 main"))?;
     }
+    let _dispatch = crate::session::lock(&main, &format!("dispatch-{id}"))?;
+    let base = run_dir_base(&main, &id);
+    ensure_idle(&main, &id)?;
+    crate::session::begin(&main, &id, false)?;
     let wt = worktree(&main, &id)?;
     // Codex 沙箱不能联网：依赖由派单方先拉好
     sh(&wt, "cargo", &["fetch"])?;
@@ -56,8 +60,7 @@ pub fn run(args: &[String]) -> Res {
         &["build", "-q", "-p", "xtask", "--bin", "codex-runner"],
     )?;
 
-    let base = run_dir_base(&main, &id);
-    let out = base.join(now(&main)?.stamp);
+    let out = base.join(format!("{}-{}", now(&main)?.stamp, std::process::id()));
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let session = if flag(args, "--resume") {
         let text = fs::read_to_string(base.join("sessions.txt")).unwrap_or_default();
@@ -74,7 +77,6 @@ pub fn run(args: &[String]) -> Res {
         None => build_prompt(&main, &id)?,
     };
     write(&out.join("prompt.md"), &prompt)?;
-    write(&out.join("status.txt"), "queued 启动中\n")?;
     let lines = [
         codex_exe()?,
         wt.to_string_lossy().into_owned(),
@@ -91,6 +93,7 @@ pub fn run(args: &[String]) -> Res {
         "Invoke-CommandInDesktopPackage -PackageFamilyName {PACKAGE} -AppId App -Command '{}'",
         runner.display()
     );
+    write(&out.join("status.txt"), "queued 启动中\n")?;
     let ok = Command::new("powershell")
         .args(["-NoProfile", "-Command", &launch])
         .status()
@@ -183,4 +186,24 @@ fn read(path: &Path) -> Res<String> {
 
 fn write(path: &Path, text: &str) -> Res {
     fs::write(path, text).map_err(|e| format!("写 {} 失败：{e}", path.display()))
+}
+
+pub fn ensure_idle(main: &Path, id: &str) -> Res {
+    let base = run_dir_base(main, id);
+    if let Some(latest) = list(&base)
+        .into_iter()
+        .rev()
+        .find(|d| base.join(d).join("status.txt").exists())
+    {
+        let status = fs::read_to_string(base.join(latest).join("status.txt"))
+            .map_err(|e| format!("请核对上一单状态：{e}"))?;
+        if status
+            .lines()
+            .last()
+            .is_some_and(|s| s.starts_with("queued") || s.starts_with("running"))
+        {
+            return Err("该任务仍在运行或异常中断，先核对 status.txt".into());
+        }
+    }
+    Ok(())
 }

@@ -6,6 +6,8 @@
 拷问(grill) → 样图(mockup，界面才要) → 规格(spec) → 派单(dispatch) → 门禁 → 审查(review) → 合入(land) → 日志
 ```
 
+[项目管理与接手](project.md) · [需求收件箱](inbox/README.md) · [工作台](../docs/CURRENT.md)
+
 ## 分工
 
 | 角色 | 负责 |
@@ -44,5 +46,5 @@
 
 - 派单只支持 Windows 上的 Codex 桌面版：在它的包上下文里启动无窗口的 `codex-runner.exe`（SSH 里直接跑没有包身份）。
 - Codex 沙箱不能联网：派单前自动 `cargo fetch`；新依赖必须写在规格里、由主会话预先加好。
-- 还没接：Codex 额度用完转 DeepSeek、Aiotto 换号续跑、并发名额限制。需要时从瓶盖校区 `scripts/ai/codex.py` 移植。
+- 普通任务 3 个，主会话 1 个，门禁串行。没有接入其他供应商的账号切换和接力。
 - 不要用 `git stash`：所有工作树共用一份 stash 列表。
