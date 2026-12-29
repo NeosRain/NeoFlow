@@ -1,5 +1,5 @@
 //! 桌面端与核心库之间的视图和操作，独立于窗口状态。
-use aineo_core::{
+use neoflow_core::{
     action, activity, backup,
     home::Home,
     hotkeys, install, launch,
@@ -54,7 +54,7 @@ fn summary(
 }
 
 pub fn open_ui(home: &Home, id: &str) -> Result<(), String> {
-    aineo_core::ui::open(home, id, |url| {
+    neoflow_core::ui::open(home, id, |url| {
         tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
     })
     .map_err(|e| e.to_string())
@@ -115,7 +115,7 @@ pub fn source_location(dir: &std::path::Path, source: &Source) -> SourceLocation
 pub fn detail(home: &Home, id: &str) -> Result<AppDetail, String> {
     let registry::App { dir, manifest } = registry::info(home, id).map_err(|e| e.to_string())?;
     let source_location = source_location(&dir, &manifest.source);
-    let logs = aineo_core::logs::tail(home, id, 200).map_err(|e| e.to_string())?;
+    let logs = neoflow_core::logs::tail(home, id, 200).map_err(|e| e.to_string())?;
     Ok(AppDetail {
         tray: manifest.tray,
         dir,
@@ -303,7 +303,7 @@ pub fn set_prefs(home: &Home, backup_keep: usize) -> Result<prefs::Prefs, String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aineo_core::home::Home;
+    use neoflow_core::home::Home;
     use std::fs;
 
     fn fixture(source: &str) -> (tempfile::TempDir, Home) {

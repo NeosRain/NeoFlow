@@ -21,7 +21,7 @@ jobs:
         with:
           version: 11.15.1
       - run: pnpm --dir apps/desktop install --frozen-lockfile
-      - run: cargo xtask package
+      - run: cargo run --locked -q --bin neoflow -- dev package
       - name: 发布压缩包和校验文件
         shell: pwsh
         env:

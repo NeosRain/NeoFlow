@@ -1,7 +1,7 @@
-# aineo · OpenSpec 项目说明
+# NeoFlow · OpenSpec 项目说明
 
 每个改动一个目录：`openspec/changes/<ID>/`，ID 用小写字母、数字、连字符（例：`manifest-parse`）。
-合入 main 后整个目录移到 `openspec/changes/archive/<日期>-<ID>/`（`cargo xtask land` 自动做）。
+合入 main 后整个目录移到 `openspec/changes/archive/<日期>-<ID>/`（`neoflow dev land` 自动做）。
 
 ## proposal.md（为什么、改什么，一屏以内）
 
@@ -29,7 +29,7 @@
 - [ ] 2. 一次一个场景写最少实现变绿
 - [ ] 3. 全绿后整理（不改行为）
 ## 验收
-- [ ] 场景清单的测试全部变绿 + `cargo xtask gate` 通过（门禁由主会话跑）
+- [ ] 场景清单的测试全部变绿 + `neoflow dev gate` 通过（门禁由主会话跑）
 ```
 
 范围示例须改成真实仓库相对路径，每行一个反引号文件或目录。任务报告路径随变更 ID 独占。

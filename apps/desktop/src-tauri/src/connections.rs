@@ -1,5 +1,5 @@
 use super::blocking;
-use aineo_core::{
+use neoflow_core::{
     api::{self, Connection, ConnectionInfo},
     home::Home,
 };
@@ -80,7 +80,7 @@ pub async fn set_app_connection(
     choice: String,
 ) -> Result<(), String> {
     blocking(home, move |h| {
-        aineo_core::activity::record_result(
+        neoflow_core::activity::record_result(
             h,
             &id,
             "set_app_connection",

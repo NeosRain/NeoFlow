@@ -2,16 +2,16 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 工作流 | 本地可用 | [接手与管理](../ai/project.md) · xtask 登记、占用、召回、工作树、续派、门禁、审查与合入。未接第三方模型转发 |
+| 工作流 | 本地可用 | [接手与管理](../ai/project.md) · neoflow dev 登记、占用、召回、工作树、续派、门禁、审查与合入。未接第三方模型转发 |
 | 核心库 | registry、launch、github-install、register-naming、activity 已合入 | M1 完成；#001 已修 |
 | 消息中心 | 单机器人、专用 MCP、原生题号复核、脚本进度与通知、被动长测与故障核对 | [接入说明](messages.md) |
-| CLI | message / list / info / register / uninstall / run / open / stop / install / update / check / mcp / version | 支持 --json |
-| MCP | `aineo mcp`（stdio），37 个工具，写操作记入 `activity.jsonl`；不经手 key、不开放不可逆操作 | 四批全部合入 |
+| CLI | dev / message / list / info / register / uninstall / run / open / stop / install / update / check / mcp / version | 支持 --json |
+| MCP | `neoflow mcp`（stdio），37 个工具，写操作记入 `activity.jsonl`；不经手 key、不开放不可逆操作 | 四批全部合入 |
 | 桌面界面 | 方案 B「列表+常驻详情」、详情页可折叠分组、打开界面、深浅色、自绘标题栏、托盘中枢、API 连接、迁移、分类、Agent 动态、发现页 | 单实例 |
 | 待修 | 无 | #001–#021 已修 |
-| 远端仓库 | NeosRain/aineo（公开，HTTPS 推送） | 打 `v*` 标签由 `.github/workflows/release.yml` 自动发 Release |
-| 软件目录 | NeosRain/aineo-catalog（HTTPS 推送；设备 ~/.ssh/config 有 BOM，SSH 推不了） | 首个条目 ripgrep，真机经目录安装成功 |
-| 一行安装 | `install.ps1` + `aineo setup` + `cargo xtask package` | v0.1.0 已发布，真机 `irm` 安装到临时目录通过 |
+| 远端仓库 | NeosRain/NeoFlow（公开，HTTPS 推送） | 打 `v*` 标签由 `.github/workflows/release.yml` 自动发 Release |
+| 软件目录 | NeosRain/aineo-catalog（HTTPS 推送；独立维护） | 首个条目 ripgrep，真机经目录安装成功 |
+| 一行安装 | `install.ps1` + `neoflow setup` + `neoflow dev package` | v0.1.0 已发布，真机 `irm` 安装到临时目录通过 |
 | aineo 链接 | `aineo://install/<ID>`、`aineo://open/<ID>`，桌面启动时自动登记 | 待真机点链接验收 |
 | 配置方案 | `aineo profile export/preview/apply/undo/list`，桌面详情页「配置方案」，MCP 可套用（记动态、可撤回） | 待真机：桌面拖入 .aineo-profile、导出保存 |
 | 更新检查 | 每天首次打开桌面查一次，列表徽标、托盘「有 N 个更新」；`aineo outdated`；`aineo self-update` | 待下个 Release 后真机验收自我更新 |

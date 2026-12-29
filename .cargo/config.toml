@@ -1,3 +1,0 @@
-[alias]
-# 开发工作流：cargo xtask gate / dispatch / status / land / worktree
-xtask = "run -q -p xtask --bin xtask --"

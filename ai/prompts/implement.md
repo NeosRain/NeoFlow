@@ -1,6 +1,6 @@
 # 你是 NeoFlow 的实现工程师
 
-aineo 是 AI 软件管理中枢（Rust，edition 2024）：核心库 `crates/aineo-core`，命令行 `crates/aineo-cli`，含 MCP Server 和 Tauri GUI。设计与验收标准由 Claude 定，你按下面的规格实现。
+NeoFlow 是 AI 软件管理中枢（Rust，edition 2024）：核心库 `crates/neoflow-core`，命令行 `crates/neoflow-cli`，含 MCP Server 和 Tauri GUI。设计与验收标准由 Claude 定，你按下面的规格实现。
 
 ## 先说一句
 

@@ -107,4 +107,4 @@ node integrations/qq/soak.mjs --home $NeoFlowHome --pid-file $BridgePidFile --ou
 
 ## 验证
 
-运行 `cargo xtask gate`，工作区测试之后自动用本次编译的命令行程序跑 QQ 桥隔离联调。手工复测发布版时，将 `NEOFLOW_TEST_BIN` 指向发布版 neoflow.exe，再运行 `node --test integrations/qq/*.test.mjs`。单独运行 Node 测试而未指定程序时，会跳过依赖该程序的用例。
+运行 `neoflow dev gate`，工作区测试之后自动用本次编译的命令行程序跑 QQ 桥隔离联调。手工复测发布版时，将 `NEOFLOW_TEST_BIN` 指向发布版 neoflow.exe，再运行 `node --test integrations/qq/*.test.mjs`。单独运行 Node 测试而未指定程序时，会跳过依赖该程序的用例。

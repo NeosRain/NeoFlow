@@ -1,0 +1,38 @@
+[package]
+name = "neoflow-cli"
+description = "NeoFlow 命令行"
+default-run = "neoflow"
+autobins = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+path = "src/main.rs"
+
+[[bin]]
+name = "neoflow"
+path = "src/neoflow.rs"
+
+[[bin]]
+name = "aineo"
+path = "src/aineo.rs"
+
+[[bin]]
+name = "codex-runner"
+path = "src/dev/runner.rs"
+
+[dependencies]
+neoflow-core = { path = "../neoflow-core" }
+neoflow-handles = { path = "../neoflow-handles" }
+neoflow-mcp = { version = "0.1.0", path = "../neoflow-mcp" }
+clap = { version = "4.6.10", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json = "1.0.157"
+tempfile = "3.27.0"

@@ -4,7 +4,7 @@
 
 | 编号 | 决策 | 状态 |
 |---|---|---|
-| [0001](0001-rust-single-exe.md) | 用 Rust，一个 exe；GUI 用 Tauri；工作流用 cargo xtask | 已接受 |
+| [0001](0001-rust-single-exe.md) | 用 Rust，一个 exe；GUI 用 Tauri；开发命令见 ADR-0018 | 部分取代 |
 | [0002](0002-manifest-and-layout.md) | 清单用 TOML，有清单即登记；本体/配置/源码分开放 | 已接受 |
 | [0003](0003-catalog-repo.md) | 在线目录是独立 git 仓库，投稿走 PR，不托管二进制 | 已接受 |
 | [0004](0004-open-source-mit.md) | 开源，MIT | 已接受 |
@@ -17,7 +17,8 @@
 | [0011](0011-setting-default.md) | 默认值由清单声明，读值时直接给生效值 | 已接受 |
 | [0012](0012-tray-groups.md) | 托盘菜单按 group 收进二级子菜单，图标像素不变 | 已接受 |
 | [0013](0013-elevated-handoff.md) | 接管的管理员软件，启停都交给它自己的计划任务 | 已接受 |
-| [0015](0015-neoflow.md) | NeoFlow 更名、任务中心和旧标识兼容 | 任务部分由 ADR-0017 取代 |
+| [0015](0015-neoflow.md) | NeoFlow 更名、任务中心和旧标识兼容 | 见 ADR-0017 和 ADR-0018 |
 | [0014](0014-global-hotkeys.md) | 全局快捷键集中管理，靠软件启停认占用者 | 已接受 |
 | [0016](0016-qq.md) | 单一 QQ 网关与本机消息中心 | 已接受 |
 | [0017](0017-script-progress.md) | 脚本进度归入本机消息中心 | 已接受 |
+| [0018](0018-neoflow-project.md) | 统一 NeoFlow 项目名称及开发命令 | 已接受 |
