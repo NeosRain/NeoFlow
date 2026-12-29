@@ -10,7 +10,7 @@ import { parseValue, validBackupKeep } from "./model/settings";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  Add20Regular, Bot20Regular, CompassNorthwest20Regular,
+  Add20Regular, Bot20Regular, ChatMultiple20Regular, CompassNorthwest20Regular,
   Tag16Regular, TaskListSquareLtr20Regular, Keyboard20Regular, Library20Regular, Search16Regular, Settings20Regular,
 } from "@fluentui/react-icons";
 import { decide, type Link } from "./model/link";
@@ -18,6 +18,7 @@ import { ProfileImport } from "./Profiles";
 import { Discover } from "./Discover";
 import { ActivityPage } from "./Activity";
 import { Workbench } from "./Workbench";
+import { Messages } from "./Messages";
 import { Hotkeys } from "./Hotkeys";
 import { ApiConnections } from "./ApiConnections";
 import { AddDialog } from "./AddDialog";
@@ -32,7 +33,7 @@ import { t } from "./i18n";
 import "./style.css";
 
 const pages = { library: Library20Regular, workbench: TaskListSquareLtr20Regular,
-  hotkeys: Keyboard20Regular, discover: CompassNorthwest20Regular,
+  messages: ChatMultiple20Regular, hotkeys: Keyboard20Regular, discover: CompassNorthwest20Regular,
   agent: Bot20Regular, settings: Settings20Regular };
 type Page = keyof typeof pages;
 type ListView = { apps: AppView[]; errors: { folder: string; reason: string }[] };
@@ -411,7 +412,8 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
         {loadError && <p role="alert">{loadError}</p>}
         <Settings notify={notify} prefs={prefs} setPrefs={setPrefs} report={report}
           checking={checking} check={() => checkUpdates(true)}/>
-      </> : page === "workbench" ? <Workbench notify={notify}/> : page === "hotkeys" ?
+      </> : page === "workbench" ? <Workbench notify={notify}/> : page === "messages" ?
+        <Messages notify={notify}/> : page === "hotkeys" ?
         <Hotkeys apps={apps} restart={app => act(app, "restart")} notify={notify}/> : page === "agent" ?
         <>
         {error && <p role="alert">{error}</p>}

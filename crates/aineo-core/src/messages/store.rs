@@ -1,0 +1,125 @@
+//! 锁住独立的文件，数据替换不会换掉锁。空轮询不重写消息正文。
+use super::{Delivery, Home, Kind, Request, State, Status, Value, digest};
+use crate::{prefs::atomic_write_bytes, registry::checked_child};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Display,
+    fs::{self, File},
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
+
+fn describe(error: impl Display) -> String {
+    error.to_string()
+}
+
+fn path(root: &Path, name: &str) -> Result<PathBuf, String> {
+    let p = root.join(name);
+    if checked_child(&p)
+        .map_err(describe)?
+        .is_some_and(|m| !m.is_file())
+    {
+        return Err("消息中心数据必须为普通文件".into());
+    }
+    Ok(p)
+}
+
+fn load(path: &Path) -> Result<State, String> {
+    match fs::read(path) {
+        Ok(bytes) => {
+            let state: State = serde_json::from_slice(&bytes)
+                .map_err(|_| "消息中心记录损坏，请核对备份".to_owned())?;
+            validate(&state)?;
+            Ok(state)
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(State::default()),
+        Err(e) => Err(describe(e)),
+    }
+}
+
+/// 不从损坏的历史记录中猜测目标或重置编号。
+fn validate(state: &State) -> Result<(), String> {
+    let mut aliases = HashSet::new();
+    let mut targets = HashMap::new();
+    for binding in &state.bindings {
+        let key = digest(&binding.route)?;
+        if !aliases.insert(binding.route.alias.to_lowercase()) || state.retired.contains(&key) {
+            return Err("消息中心绑定记录冲突，请核对备份".into());
+        }
+        targets.insert(key, &binding.route.alias);
+    }
+    let mut ids = HashSet::new();
+    let mut refs = HashSet::new();
+    for entry in &state.records {
+        let m = &entry.message;
+        let prefix = match m.kind {
+            Kind::Ask => 'Q',
+            Kind::Notify => 'N',
+            Kind::Direct => 'M',
+        };
+        let n =
+            m.id.strip_prefix(prefix)
+                .and_then(|v| v.parse::<u64>().ok())
+                .ok_or("消息中心编号无效")?;
+        if n == 0
+            || n > state.last_id
+            || !ids.insert(n)
+            || entry.reference.as_ref().is_some_and(|r| !refs.insert(r))
+            || (m.delivery == Delivery::Sending) != entry.sending_since.is_some()
+            || (matches!(m.status, Status::Pending | Status::Queued)
+                && targets.get(&entry.target) != Some(&&m.alias))
+        {
+            return Err("消息中心编号、回执或目标冲突，请核对备份".into());
+        }
+    }
+    Ok(())
+}
+
+fn online(path: &Path, now: i64) -> Result<bool, String> {
+    let pulse = match fs::read_to_string(path) {
+        Ok(s) => s.trim().parse::<i64>().map_err(|_| "消息桥心跳无效")?,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(describe(e)),
+    };
+    Ok((0..30).contains(&now.saturating_sub(pulse)))
+}
+
+pub(super) fn execute(home: &Home, request: Request) -> Result<Value, String> {
+    fs::create_dir_all(&home.root).map_err(describe)?;
+    let root = dunce::canonicalize(&home.root).map_err(describe)?;
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path(&root, "messages.lock")?)
+        .map_err(describe)?;
+    lock.lock().map_err(describe)?;
+    let db = path(&root, "messages.json")?;
+    let mut state = load(&db)?;
+    let now = chrono::Utc::now().timestamp();
+    let mut dirty = false;
+    for e in &mut state.records {
+        dirty |= e.maintain(now);
+    }
+    let live = match request {
+        Request::Claim => {
+            atomic_write_bytes(&path(&root, "messages.pulse")?, now.to_string().as_bytes())
+                .map_err(describe)?;
+            true
+        }
+        Request::Overview => online(&path(&root, "messages.pulse")?, now)?,
+        _ => false,
+    };
+    let read_only = matches!(
+        request,
+        Request::Overview | Request::Poll { .. } | Request::Resolve { .. }
+    );
+    let claim = matches!(request, Request::Claim);
+    let result = state.apply(request, now, live)?;
+    if dirty || (!read_only && (!claim || !result["message"].is_null())) {
+        let bytes = serde_json::to_vec(&state).map_err(describe)?;
+        atomic_write_bytes(&db, &bytes).map_err(describe)?;
+    }
+    Ok(result)
+}

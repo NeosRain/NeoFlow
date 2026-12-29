@@ -30,6 +30,22 @@ fn incoming(args: impl Iterator<Item = String>) -> Option<serde_json::Value> {
 }
 
 #[tauri::command]
+async fn message_center(
+    home: State<'_, Home>,
+    request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    match request["op"].as_str() {
+        Some("overview" | "bind" | "unbind" | "answer" | "direct" | "retry") => {
+            blocking(home, move |home| {
+                aineo_core::messages::dispatch(home, request)
+            })
+            .await
+        }
+        _ => Err("桌面端无法执行该消息操作".into()),
+    }
+}
+
+#[tauri::command]
 async fn workbench(
     home: State<'_, Home>,
     body: serde_json::Value,
@@ -692,6 +708,7 @@ pub fn main() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             workbench,
+            message_center,
             profile_export,
             profile_last,
             profile_list,
