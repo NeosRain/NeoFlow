@@ -2,7 +2,6 @@
 
 mod api;
 mod message;
-mod task;
 use aineo_core::{
     action,
     activity::{self, Source},
@@ -26,7 +25,7 @@ use std::{env, path::PathBuf, process::ExitCode};
     bin_name = "neoflow",
     display_name = "NeoFlow",
     version,
-    about = "NeoFlow · AI 软件管理与任务中心"
+    about = "NeoFlow · AI 软件管理与消息中心"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -89,10 +88,10 @@ enum Catalog {
 
 #[derive(Subcommand)]
 enum Command {
-    /// NeoFlow 任务中心，标准输出为 JSON
-    #[command(subcommand)]
-    Task(task::Task),
-    /// QQ 消息中心与专属会话工具
+    // 旧脚本和外设的窄兼容入口。
+    #[command(subcommand, hide = true)]
+    Task(message::Legacy),
+    /// 消息中心、本机脚本进度与专属会话工具
     #[command(subcommand)]
     Message(message::Message),
     #[cfg(windows)]
@@ -431,7 +430,7 @@ pub fn main() -> ExitCode {
 fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
     let Some(command) = command else {
         println!(
-            "NeoFlow {} · AI 软件管理与任务中心（早期开发中）",
+            "NeoFlow {} · AI 软件管理与消息中心（早期开发中）",
             aineo_core::version()
         );
         println!("用法：neoflow version");
@@ -450,7 +449,7 @@ fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
                 dir.display()
             );
         }
-        Command::Task(action) => task::run(&home, action)?,
+        Command::Task(action) => message::legacy(&home, action)?,
         Command::Message(action) => message::run(home, action)?,
         Command::Profile(action) => run_profile(&home, action)?,
         Command::Catalog(action) => match action {

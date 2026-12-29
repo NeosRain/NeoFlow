@@ -5,6 +5,10 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, VecDeque};
 
+mod speech;
+pub use speech::speak;
+mod progress;
+pub use progress::{Progress, Stage, progress, report};
 mod store;
 #[cfg(test)]
 mod tests;
@@ -727,4 +731,14 @@ impl Entry {
 pub fn dispatch(home: &Home, request: Value) -> Result<Value, String> {
     let request: Request = serde_json::from_value(request).map_err(|_| "消息操作或字段无效")?;
     store::execute(home, request)
+}
+
+/// 主人本机视图。桥的 overview 只读会话，进度格式错误也不阻断问答。
+pub fn overview(home: &Home) -> Result<Value, String> {
+    let mut data = store::execute(home, Request::Overview)?;
+    match progress(home, None, None) {
+        Ok(rows) => data["progress"] = json!(rows),
+        Err(e) => data["progress_error"] = e.into(),
+    }
+    Ok(data)
 }

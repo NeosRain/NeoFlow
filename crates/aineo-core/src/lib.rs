@@ -24,7 +24,6 @@ mod oem;
 pub mod prefs;
 pub mod profile;
 pub mod registry;
-pub mod runtime;
 pub mod scaffold;
 pub mod self_update;
 pub mod settings;
@@ -34,7 +33,6 @@ pub mod toggle;
 pub mod tray;
 pub mod ui;
 pub mod updates;
-pub mod workbench;
 
 /// 当前版本号，与工作区 Cargo.toml 一致。
 pub fn version() -> &'static str {

@@ -52,6 +52,24 @@ CC Desk Tunnel 本机客户端和服务端需已连接。可用 `ccdt sessions -
 - 桌面刷新失败时显示状态未知，停止提交。切换到其他栏目再返回会保留草稿。原目标消失时，草稿可以复制，不会自动转给同名新会话。关闭程序会清除未发草稿。
 - 升级前先核对和处理旧版仍在等待的原生临时问题。旧接问缺少原题编号，升级后会暂停转交，需要在原端核对后解绑、重新接问。升级时同步替换新旧名称的 CLI 和桌面端。旧程序无法校验未绑定会话的脚本通知。先退出旧版，再运行安装程序和下方接线命令。
 
+## 本机脚本进度
+
+在桌面「消息中心」查看「脚本进度」。这里展示最近 100 次运行的最新状态，记录较多时可搜索项目、运行编号或记录编号。结束后可下载 Markdown 回执。只在本机记录，不执行脚本，不调用模型，也不自动发 QQ。需要推送时另外使用下节的 `message notify`。
+
+```powershell
+neoflow message report --project 课程 --job 渲染-001 --seq 1 running "正在生成预览"
+neoflow message report --project 课程 --job 渲染-001 --seq 2 done "横竖两版已完成"
+neoflow message progress --project 课程
+neoflow message progress --id 记录编号
+neoflow message overview
+```
+
+- 项目和运行编号共同确定一次运行，分别限 50 和 128 个字符。正文最多 2000 字，可传 `-` 从标准输入读取。
+- 序号为递增的非负整数。同序号、迟到事件和终态后的事件会返回原编号，不改变记录。终态为 `done`、`failed` 或 `cancelled`，重跑请换运行编号。
+- 上报返回 `id`。列表按更新时间降序排列，先按项目过滤，再取最近 100 条。更早的记录可用编号查询。本机 `message overview` 包含 `progress`，读取失败时返回 `progress_error`。桥的 RPC、专用 MCP 和 QQ 发件箱均不包含进度。
+- 记录明文保存在根目录的 `script-progress.json`。请妥善保管。没有新文件时只读原 `desk/tasks.json` 中的脚本记录，首次接受新事件时连同历史保存。原文件和旧回执留在原处。升级时请一起替换新旧程序入口，避免旧版本继续写原库。
+- 原 `neoflow task report` 和 `aineo task report` 兼容。按键外设仍可使用 `task list`、`task say` 和 `task stop-voice`。列表只含脚本，未指定播报文字时只读状态数量。其余旧任务命令已移除。独立的模型控制台、CC Desk 原生接问不受影响。
+
 ## 本机脚本通知
 
 外部脚本将 UTF-8 正文通过标准输入交给 `neoflow message notify --source 生成器 --key 日报-1`，无须绑定会话。也可调用桥随附的 PowerShell 脚本。以下命令只在确实要发给已绑定主人时执行。

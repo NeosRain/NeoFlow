@@ -6,7 +6,7 @@ import { t } from "./i18n";
 import { poll } from "./poll";
 import {
   bindingKey, canRetry, directRequest, isNativeQuestion, pending, validBinding,
-  type Binding, type Change, type Message, type Overview,
+  progressReceipt, type Progress, type Binding, type Change, type Message, type Overview,
 } from "./model/messages";
 import "./messages.css";
 
@@ -68,16 +68,16 @@ function BindForm({ bindings, busy, run, close }: Actions & { bindings: Binding[
   const [fields, setFields] = useState(blank);
   const duplicate = bindings.some(b => b.alias.toLowerCase() === fields.alias.toLowerCase());
   const valid = validBinding(fields);
-  return <form className="task-card mail-bind" onSubmit={async e => {
+  return <form className="mail-card mail-bind" onSubmit={async e => {
     e.preventDefault();
     if (!busy && valid && !duplicate && await run({ op: "bind", ...fields })) close();
   }}>
-    <div className="task-line">
+    <div className="mail-line">
       <h2>{t("messageBind")}</h2>
       {bindings.length > 0 && <button disabled={busy} type="button" onClick={close}>{t("cancel")}</button>}
     </div>
     <p className="setting-help">{t("messageBindHelp")}</p>
-    <div className="task-inputs">
+    <div className="mail-inputs">
       <label>{t("messageAgent")}
         <select value={fields.provider} disabled={busy} onChange={e =>
           setFields({ ...fields, provider: e.target.value as Binding["provider"] })}>
@@ -122,17 +122,17 @@ function Detached({ saved, active }: { saved: ReturnType<typeof useDrafts>; acti
   const keys = new Set(active);
   const detached = Object.entries(saved.drafts).filter(([key]) => !keys.has(key));
   if (!detached.length) return null;
-  return <section className="task-card">
+  return <section className="mail-card">
     <h2>{t("messageDraft")}</h2>
     <p className="setting-help">{t("messageDetached")}</p>
     {detached.map(([key, { label, text }]) => <article key={key} className="mail-record">
-      <div className="task-line">
+      <div className="mail-line">
         <strong>{label}</strong>
         <button onClick={() => {
           if (window.confirm(t("messageDiscardConfirm"))) saved.edit(key, label, "");
         }}>{t("messageDiscard")}</button>
       </div>
-      <p className="task-content">{text}</p>
+      <p className="mail-content">{text}</p>
     </article>)}
   </section>;
 }
@@ -151,8 +151,8 @@ function Sessions({ bindings, busy, run }: Actions & { bindings: Binding[] }) {
   };
 
   return <aside className="mail-column">
-    {bindings.length > 0 && <div className="task-card">
-      <div className="task-line">
+    {bindings.length > 0 && <div className="mail-card">
+      <div className="mail-line">
         <h2>{t("messageSessions")} · {bindings.length}</h2>
         {!binding && <button disabled={busy} onClick={() => setBinding(true)}><Add16Regular/>{t("messageBind")}</button>}
       </div>
@@ -163,7 +163,7 @@ function Sessions({ bindings, busy, run }: Actions & { bindings: Binding[] }) {
           {saved.drafts[bindingKey(b)] && <small>{t("messageDraft")}</small>}
         </button>)}
       </div>
-      {current && <div className="task-line">
+      {current && <div className="mail-line">
         <span className="setting-help">{current.session}</span>
         <button disabled={busy} onClick={() => {
           if (window.confirm(t("messageUnbindConfirm").replace("{alias}", () => current.alias))) {
@@ -181,8 +181,8 @@ function Sessions({ bindings, busy, run }: Actions & { bindings: Binding[] }) {
         return true;
       }} close={() => setBinding(false)}/>}
 
-    {nativeQuestion ? <p className="task-card setting-help">{t("messageNative")}</p> :
-      bindings.length > 0 && <form className="task-card" onSubmit={async e => {
+    {nativeQuestion ? <p className="mail-card setting-help">{t("messageNative")}</p> :
+      bindings.length > 0 && <form className="mail-card" onSubmit={async e => {
       e.preventDefault();
       if (!busy && request && await run(request)) setDraft("");
     }}>
@@ -191,7 +191,7 @@ function Sessions({ bindings, busy, run }: Actions & { bindings: Binding[] }) {
         : <p className="mail-warning">{t(selected ? "messageChanged" : "messageRecipient")}</p>}
       <textarea aria-label={t("messageDirect")} placeholder={t("messageHint")} value={draft} maxLength={2000}
         disabled={busy || !current} rows={3} onChange={e => setDraft(e.target.value)}/>
-      <div className="task-line mail-compose">
+      <div className="mail-line mail-compose">
         <small className="setting-help">{t("messageQueueHint")}</small>
         <button disabled={busy || !request} className="primary"><Send16Regular/>{t("messageSend")}</button>
       </div>
@@ -220,15 +220,15 @@ function RecordRow({ row, busy, run, draft, edit }: Actions & {
   const reply = pending(row);
   const date = new Date(created_at * 1000);
   const retry = canRetry(row);
-  return <article className={reply ? "task-card mail-question" : "mail-record"}>
-    <div className="task-line">
+  return <article className={reply ? "mail-card mail-question" : "mail-record"}>
+    <div className="mail-line">
       <span className="mail-sender"><b>{id}</b> <strong>{alias}</strong> · {t(kinds[kind])}</span>
       <time className="setting-help" title={date.toLocaleString()}>
         {date.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
       </time>
     </div>
-    <p className="task-content">{row.text}</p>
-    {row.answer && <p className="task-content mail-answer"><strong>{t("messageAnswer")}</strong>　{row.answer}</p>}
+    <p className="mail-content">{row.text}</p>
+    {row.answer && <p className="mail-content mail-answer"><strong>{t("messageAnswer")}</strong>　{row.answer}</p>}
     <div className="mail-tags">
       {delivery !== "none" && <span className={retry ? "mail-warning" : "setting-help"}>{t(qq[delivery])}</span>}
       {row.status !== "pending" && (row.status === "stale" || kind !== "notify") &&
@@ -251,6 +251,59 @@ function RecordRow({ row, busy, run, draft, edit }: Actions & {
   </article>;
 }
 
+const stages = {
+  running: ["progressRunning", "informative"], done: ["progressDone", "success"],
+  failed: ["failed", "danger"], cancelled: ["progressCancelled", "subtle"],
+} as const;
+
+function downloadProgress(row: Progress) {
+  const blob = new Blob([progressReceipt(row, t(stages[row.status][0]))], { type: "text/markdown;charset=utf-8" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = row.id + ".md";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+}
+
+function ScriptProgress({ rows, error }: { rows: Progress[]; error?: string }) {
+  const [limit, setLimit] = useState(3);
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const filtered = rows.filter(row => [row.project, row.job, row.id].some(s => s.toLowerCase().includes(query)));
+  return <section className="mail-column mail-progress" aria-label={t("scriptProgress")}>
+    <div className="mail-line">
+      <h2>{t("scriptProgress")}{!error && rows.length > 0 && " · " + rows.length}</h2>
+      <span className="setting-help">{t("progressLocal")}</span>
+    </div>
+    {error ? <p role="alert">{error}</p> : !rows.length ?
+      <p className="setting-help">{t("progressEmpty")}</p> : <>
+      {(rows.length > 3 || search) && <div className="mail-inputs">
+        <input type="search" aria-label={t("progressSearch")} placeholder={t("progressSearch")}
+          className="mail-wide" value={search} onChange={e => { setSearch(e.target.value); setLimit(3); }}/>
+      </div>}
+      {filtered.length ? <div className="mail-card mail-records">
+        {filtered.slice(0, limit).map(row => {
+          const [label, color] = stages[row.status];
+          return <article className="mail-record" key={row.id}>
+            <div className="mail-line">
+              <strong>{row.project} · {row.job}</strong>
+              <Badge appearance="tint" color={color}>{t(label)}</Badge>
+            </div>
+            <p className="mail-content">{row.text}</p>
+            <div className="mail-line setting-help">
+              <time dateTime={row.updated}>{new Date(row.updated).toLocaleString("zh-CN")}</time>
+              <span>{t("eventSeq")} {row.seq}</span>
+              {row.status !== "running" &&
+                <button onClick={() => downloadProgress(row)}>{t("downloadReceipt")}</button>}
+            </div>
+          </article>;
+        })}
+        {filtered.length > limit && <button onClick={() => setLimit(limit + 10)}>{t("messageMore")}</button>}
+      </div> : <p className="setting-help">{t("progressMissing")}</p>}
+    </>}
+  </section>;
+}
+
 export function MessageBoard({ data, busy, error, failure, refresh, run }: Actions & {
   data: Overview; error: string; failure?: string; refresh: () => void;
 }) {
@@ -264,8 +317,8 @@ export function MessageBoard({ data, busy, error, failure, refresh, run }: Actio
     draft={saved.drafts[row.id]?.text ?? ""}
     edit={text => saved.edit(row.id, row.id + " · " + row.alias, text)}/>;
 
-  return <div className="workbench mailbox">
-    <div className="task-line">
+  return <div className="mailbox">
+    <div className="mail-line">
       <h1>{t("messages")}</h1>
       <Badge appearance="tint" color={!error && data.online ? "success" : "subtle"}>
         {t(error ? "bridgeUnknown" : data.online ? "bridgeOn" : "bridgeOff")}
@@ -277,23 +330,24 @@ export function MessageBoard({ data, busy, error, failure, refresh, run }: Actio
     {failure && <p role="alert">{failure}</p>}
     <div className="mail-grid">
       <div className="mail-column">
-        {held.length > 0 && <section className="task-card">
+        {held.length > 0 && <section className="mail-card">
           <h2>{t("messageHeld")} · {held.length}</h2>
           <p className="mail-warning">{t("messageHeldHint")}</p>
           {held.map(render)}
         </section>}
-        <div className="task-line">
+        <div className="mail-line">
           <h2>{t("messagePending")} · {questions.length}</h2>
           {questions.length > 0 && !error && data.online &&
             <span className="setting-help">{t("messageByQQ").replace("{id}", questions[0].id)}</span>}
         </div>
-        {questions.length ? questions.map(render) : <div className="mail-quiet task-card">
+        {questions.length ? questions.map(render) : <div className="mail-quiet mail-card">
           <ChatEmpty20Regular/>
           {t(data.bindings.length ? "messageCaughtUp" : "messageIntro")}
         </div>}
         <Detached saved={saved} active={questions.map(q => q.id)}/>
+        <ScriptProgress rows={data.progress ?? []} error={data.progress_error}/>
         <h2>{t("messageHistory")}</h2>
-        {recent.length ? <div className="task-card mail-records">
+        {recent.length ? <div className="mail-card mail-records">
           {recent.slice(0, limit).map(render)}
           {recent.length > limit && <button onClick={() => setLimit(limit + 12)}>{t("messageMore")}</button>}
         </div> : <p className="setting-help">{t("messageEmpty")}</p>}

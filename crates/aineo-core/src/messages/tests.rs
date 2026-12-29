@@ -761,3 +761,61 @@ fn 会话绑定满额时脚本仍可通知但消息满额不覆盖未决记录()
     assert_eq!(view["messages"].as_array().unwrap().len(), 512);
     assert_eq!(view["messages"][511]["id"], "N1");
 }
+
+#[test]
+fn 并发进度只留最大序号且桥不能领取() {
+    // 场景：并发上报同一运行，保留最新一条，桥的视图与发件箱不含进度。
+    use super::{Stage, overview, report};
+    let (_dir, home) = new_home();
+    std::thread::scope(|scope| {
+        for seq in 1..=8 {
+            let home = &home;
+            scope.spawn(move || {
+                report(home, "课堂", "试讲", seq, Stage::Running, "本机内容").unwrap();
+            });
+        }
+    });
+    let data = overview(&home).unwrap();
+    assert_eq!(data["progress"].as_array().unwrap().len(), 1);
+    assert_eq!(data["progress"][0]["seq"], 8);
+    assert!(
+        !send(&home, json!({"op":"overview"}))
+            .to_string()
+            .contains("本机内容")
+    );
+    assert_eq!(send(&home, json!({"op":"claim"})), json!({"message":null}));
+}
+
+#[test]
+fn 脚本列表保留百条且旧编号能单查() {
+    // 场景：超过百次运行，旧记录仍可单查，项目筛选先于截断。
+    use super::{Stage, progress, report};
+    let (_dir, home) = new_home();
+    let first = report(&home, "旧课", "第一课", 0, Stage::Done, "已归档").unwrap();
+    for seq in 1..=100 {
+        report(&home, "新课", &seq.to_string(), 1, Stage::Running, "录制中").unwrap();
+    }
+    assert_eq!(progress(&home, None, None).unwrap().len(), 100);
+    let found = progress(&home, None, Some(first["id"].as_str().unwrap())).unwrap();
+    assert_eq!(found[0].text, "已归档");
+    assert_eq!(progress(&home, Some("旧课"), None).unwrap().len(), 1);
+}
+
+#[test]
+fn 脚本进度拒绝异常字段和损坏旧库() {
+    // 场景：字段不合法或原库损坏时，上报失败且不建立替代数据文件。
+    use super::{Stage, report};
+    let (dir, home) = new_home();
+    for (project, job, seq, text) in [
+        ("", "1", 0, "完成"),
+        ("测试", "a\nb", 0, "完成"),
+        ("测试", "1", -1, "完成"),
+        ("测试", "1", 1, " "),
+    ] {
+        assert!(report(&home, project, job, seq, Stage::Done, text).is_err());
+    }
+    std::fs::create_dir(dir.path().join("desk")).unwrap();
+    std::fs::write(dir.path().join("desk/tasks.json"), "{").unwrap();
+    assert!(report(&home, "课程", "测试", 1, Stage::Done, "已完成").is_err());
+    assert!(!dir.path().join("script-progress.json").exists());
+}
