@@ -1,0 +1,373 @@
+use super::dispatch;
+use crate::home::Home;
+use serde_json::{Value, json};
+use tempfile::{TempDir, tempdir};
+
+fn new_home() -> (TempDir, Home) {
+    let dir = tempdir().unwrap();
+    let home = Home::new(dir.path());
+    (dir, home)
+}
+
+fn send(home: &Home, request: Value) -> Value {
+    dispatch(home, request).unwrap()
+}
+
+fn bind(home: &Home) {
+    send(
+        home,
+        json!({"op":"bind","alias":"输入法","provider":"codex","session":"codex-a","turn":"run1"}),
+    );
+}
+
+#[test]
+fn 两会话反序答复后各自领取且重启可补收() {
+    // 场景：Claude 和 Codex 用同一请求号提问，反序回复后各自收取，确认前重读不会丢失。
+    let (_dir, home) = new_home();
+    bind(&home);
+    send(
+        &home,
+        json!({"op":"bind","alias":"桌面","provider":"claude","session":"cc-b","turn":"run2"}),
+    );
+    assert_eq!(
+        send(
+            &home,
+            json!({"op":"ask","alias":"输入法","session":"codex-a","turn":"run1","text":"哪一项？","key":"k"})
+        )["id"],
+        "Q1"
+    );
+    assert_eq!(
+        send(
+            &home,
+            json!({"op":"ask","alias":"桌面","session":"cc-b","turn":"run2","text":"汇总？","key":"k"})
+        )["id"],
+        "Q2"
+    );
+    send(&home, json!({"op":"answer","id":"Q2","text":"是"}));
+    let poll = json!({"op":"poll","alias":"输入法","session":"codex-a","turn":"run1"});
+    assert_eq!(send(&home, poll.clone()), json!({"message":null}));
+    send(&home, json!({"op":"answer","id":"Q1","text":"离线"}));
+    assert_eq!(send(&home, poll.clone())["message"]["answer"], "离线");
+    let reopened = Home::new(home.root.clone());
+    assert_eq!(send(&reopened, poll.clone())["message"]["id"], "Q1");
+    assert!(
+        dispatch(
+            &home,
+            json!({"op":"ack","alias":"输入法","session":"codex-a","turn":"run1","id":"Q2"})
+        )
+        .is_err()
+    );
+    send(
+        &home,
+        json!({"op":"ack","alias":"输入法","session":"codex-a","turn":"run1","id":"Q1"}),
+    );
+    assert_eq!(send(&home, poll), json!({"message":null}));
+    assert_eq!(
+        send(
+            &home,
+            json!({"op":"poll","alias":"桌面","session":"cc-b","turn":"run2"})
+        )["message"]["answer"],
+        "是"
+    );
+    let view = send(&home, json!({"op":"overview"}));
+    assert_eq!(view["messages"][0]["id"], "Q2");
+    assert_eq!(view["messages"][1]["status"], "received");
+}
+
+fn question() -> Value {
+    json!({"op":"ask","alias":"输入法","session":"codex-a","turn":"run1","text":"哪一项？","key":"k"})
+}
+
+#[test]
+fn 解绑使旧答复和旧轮次失效且不可复活() {
+    // 场景：解绑再换轮次，旧编号、旧投递和旧会话工具都不能出现在新会话。
+    let (_dir, home) = new_home();
+    bind(&home);
+    bind(&home);
+    send(&home, question());
+    send(
+        &home,
+        json!({"op":"direct","alias":"输入法","text":"先暂停"}),
+    );
+    let next =
+        json!({"op":"bind","alias":"输入法","provider":"codex","session":"codex-a","turn":"run2"});
+    assert!(dispatch(&home, next.clone()).is_err());
+    assert!(
+        dispatch(
+            &home,
+            json!({"op":"unbind","alias":"输入法","session":"codex-a","turn":"run2"})
+        )
+        .is_err()
+    );
+    send(
+        &home,
+        json!({"op":"unbind","alias":"输入法","session":"codex-a","turn":"run1"}),
+    );
+    assert!(dispatch(&home,json!({"op":"bind","alias":"输入法","provider":"claude","session":"codex-a","turn":"run1"})).is_err());
+    send(&home, next);
+    assert!(dispatch(&home, question()).is_err());
+    assert!(dispatch(&home, json!({"op":"answer","id":"Q1","text":"离线"})).is_err());
+    assert!(dispatch(&home,json!({"op":"direct","alias":"输入法","session":"codex-a","turn":"run1","text":"先暂停"})).is_err());
+    assert_eq!(
+        send(
+            &home,
+            json!({"op":"poll","alias":"输入法","session":"codex-a","turn":"run2"})
+        ),
+        json!({"message":null})
+    );
+    assert_eq!(send(&home, json!({"op":"claim"})), json!({"message":null}));
+    assert_eq!(
+        send(&home, json!({"op":"overview"}))["messages"][0]["status"],
+        "stale"
+    );
+}
+
+#[test]
+fn 重复的请求或事件不能生成另一条消息() {
+    // 场景：同一事件重复接收返回既有编号，篡改文字或用作另一个操作应拒绝。
+    let (_dir, home) = new_home();
+    bind(&home);
+    assert_eq!(send(&home, question())["id"], "Q1");
+    assert_eq!(send(&home, question())["id"], "Q1");
+    let mut changed = question();
+    changed["text"] = json!("别的");
+    assert!(dispatch(&home, changed).is_err());
+    let direct = json!({"op":"direct","alias":"输入法","text":"先暂停","event":"e1"});
+    assert_eq!(send(&home, direct.clone())["id"], "M2");
+    assert_eq!(send(&home, direct)["id"], "M2");
+    assert!(
+        dispatch(
+            &home,
+            json!({"op":"answer","id":"Q1","text":"先暂停","event":"e1"})
+        )
+        .is_err()
+    );
+    let answer = json!({"op":"answer","id":"Q1","text":"离线","event":"e2"});
+    assert_eq!(send(&home, answer.clone())["id"], "Q1");
+    assert_eq!(send(&home, answer)["id"], "Q1");
+    assert!(dispatch(&home, json!({"op":"answer","id":"Q1","text":"更正"})).is_err());
+    assert_eq!(
+        send(&home, json!({"op":"overview"}))["messages"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let poll = json!({"op":"poll","alias":"输入法","session":"codex-a","turn":"run1"});
+    assert_eq!(send(&home, poll.clone())["message"]["id"], "M2");
+    send(
+        &home,
+        json!({"op":"ack","alias":"输入法","session":"codex-a","turn":"run1","id":"M2"}),
+    );
+    assert_eq!(send(&home, poll)["message"]["id"], "Q1");
+}
+
+#[test]
+fn 发送回执只允许明确重试且引用精确匹配问题() {
+    // 场景：失败后不会自动重发，手动重试成功才允许通过平台索引定位问题。
+    let (_dir, home) = new_home();
+    bind(&home);
+    send(&home, question());
+    send(
+        &home,
+        json!({"op":"notify","alias":"输入法","session":"codex-a","turn":"run1","text":"已完成","key":"n1"}),
+    );
+    assert_eq!(send(&home, json!({"op":"overview"}))["online"], false);
+    assert_eq!(send(&home, json!({"op":"claim"}))["message"]["id"], "Q1");
+    assert_eq!(send(&home, json!({"op":"overview"}))["online"], true);
+    send(&home, json!({"op":"settle","id":"Q1","delivery":"failed"}));
+    assert_eq!(send(&home, json!({"op":"claim"}))["message"]["id"], "N2");
+    send(
+        &home,
+        json!({"op":"settle","id":"N2","delivery":"sent","ref":"r2"}),
+    );
+    assert!(dispatch(&home, json!({"op":"resolve","ref":"r2"})).is_err());
+    assert!(dispatch(&home, json!({"op":"answer","id":"N2","text":"OK"})).is_err());
+    assert!(dispatch(&home, json!({"op":"retry","id":"N2"})).is_err());
+    assert_eq!(send(&home, json!({"op":"claim"})), json!({"message":null}));
+    send(&home, json!({"op":"retry","id":"Q1"}));
+    assert_eq!(send(&home, json!({"op":"claim"}))["message"]["id"], "Q1");
+    send(
+        &home,
+        json!({"op":"settle","id":"Q1","delivery":"sent","ref":"r1"}),
+    );
+    assert_eq!(send(&home, json!({"op":"resolve","ref":"r1"}))["id"], "Q1");
+    assert!(dispatch(&home, json!({"op":"resolve","ref":"R1"})).is_err());
+    assert!(dispatch(&home, json!({"op":"settle","id":"Q1","delivery":"failed"})).is_err());
+}
+
+#[test]
+fn 并行提问同一事件只能被一方认领() {
+    // 场景：多个独立调用者同时写入和领取，事件与编号不能重复，也不能丢失。
+    let (_dir, home) = new_home();
+    bind(&home);
+    std::thread::scope(|s| {
+        for i in 0..12 {
+            let home = &home;
+            s.spawn(move || {
+                let mut ask = question();
+                ask["key"] = json!(format!("k{}", i % 6));
+                send(home, ask);
+            });
+        }
+    });
+    let ids = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..12)
+            .map(|_| s.spawn(|| send(&home, json!({"op":"claim"}))))
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|h| {
+                h.join().unwrap()["message"]["id"]
+                    .as_str()
+                    .map(String::from)
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut ids = ids;
+    ids.sort();
+    assert_eq!(ids, ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6"]);
+    let winners = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..6)
+            .map(|i| {
+                let home = &home;
+                s.spawn(move || {
+                    dispatch(
+                        home,
+                        json!({"op":"answer","id":"Q1","text":format!("答案{i}")}),
+                    )
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .filter(Result::is_ok)
+            .count()
+    });
+    assert_eq!(winners, 1);
+}
+
+#[test]
+fn 参数异常不创建消息也不回显正文() {
+    // 场景：非法别名、空文字、超长请求与同名绑定不会进入队列或泄漏用户文字。
+    let (_dir, home) = new_home();
+    for bad in ["", "x y", "a/b", "@a", "a\\b", "abc\t"] {
+        assert!(
+            dispatch(
+                &home,
+                json!({"op":"bind","alias":bad,"provider":"claude","session":"a","turn":"t"})
+            )
+            .is_err()
+        );
+    }
+    send(
+        &home,
+        json!({"op":"bind","alias":"Hello","provider":"claude","session":"a","turn":"t"}),
+    );
+    assert!(
+        dispatch(
+            &home,
+            json!({"op":"bind","alias":"hello","provider":"codex","session":"b","turn":"t"})
+        )
+        .is_err()
+    );
+    assert!(dispatch(&home, json!({"op":"direct","alias":"Hello","text":" "})).is_err());
+    let err = dispatch(
+        &home,
+        json!({"op":"direct","alias":"Hello","text":"正文".repeat(1001)}),
+    )
+    .unwrap_err();
+    assert!(!err.contains("正文正文"));
+    assert_eq!(send(&home, json!({"op":"overview"}))["messages"], json!([]));
+}
+
+#[test]
+fn 遗留发送结果不明不能自动重发且过期问答不能复活() {
+    // 场景：打开中断的旧数据目录，未确认发送需手动决定，过期问题不能继续答复。
+    let (_dir, home) = new_home();
+    bind(&home);
+    send(&home, question());
+    let mut other = question();
+    other["key"] = json!("two");
+    send(&home, other);
+    send(&home, json!({"op":"claim"}));
+    let db = home.root.join("messages.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&db).unwrap()).unwrap();
+    old["records"][0]["sending_since"] = json!(1);
+    old["records"][1]["message"]["created_at"] = json!(1);
+    std::fs::write(&db, serde_json::to_vec(&old).unwrap()).unwrap();
+    std::fs::write(home.root.join("messages.pulse"), "1").unwrap();
+    let view = send(&home, json!({"op":"overview"}));
+    assert_eq!(view["online"], false);
+    assert_eq!(view["messages"][1]["delivery"], "unknown");
+    assert_eq!(view["messages"][0]["status"], "stale");
+    assert!(dispatch(&home, json!({"op":"answer","id":"Q2","text":"好的"})).is_err());
+    assert_eq!(send(&home, json!({"op":"claim"})), json!({"message":null}));
+    send(&home, json!({"op":"retry","id":"Q1"}));
+    assert_eq!(send(&home, json!({"op":"claim"}))["message"]["id"], "Q1");
+}
+
+#[test]
+fn 重复的持久化编号无法安全定位须拒绝处理() {
+    // 场景：已有数据含重复问题号时，继续投递可能串线，保持原文件不动并报告错误。
+    let (_dir, home) = new_home();
+    bind(&home);
+    send(&home, question());
+    let db = home.root.join("messages.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&db).unwrap()).unwrap();
+    let duplicate = old["records"][0].clone();
+    old["records"].as_array_mut().unwrap().push(duplicate);
+    let bytes = serde_json::to_vec(&old).unwrap();
+    std::fs::write(&db, &bytes).unwrap();
+    assert!(dispatch(&home, json!({"op":"answer","id":"Q1","text":"是"})).is_err());
+    assert_eq!(std::fs::read(&db).unwrap(), bytes);
+}
+
+#[cfg(any(windows, unix))]
+#[test]
+fn 链接到根目录外的文件不能被读取或改写() {
+    // 场景：消息文件被替换为指向根目录外的链接时，拒绝装载和写入。
+    let (_dir, home) = new_home();
+    let outside = tempdir().unwrap();
+    let source = outside.path().join("existing.json");
+    std::fs::write(&source, b"{}").unwrap();
+    let db = home.root.join("messages.json");
+    #[cfg(windows)]
+    {
+        // 普通 Windows 用户也能建立目录联接，无需开发者模式。
+        use std::os::windows::process::CommandExt;
+        let result=std::process::Command::new("powershell.exe")
+            .creation_flags(0x08000000)
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "New-Item -ItemType Junction -Path $env:TEST_LINK -Target $env:TEST_TARGET -ErrorAction Stop"])
+            .env("TEST_LINK",&db)
+            .env("TEST_TARGET",outside.path())
+            .output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&source, &db).unwrap();
+    let result = dispatch(&home, json!({"op":"overview"})).unwrap_err();
+    assert!(result.contains("链接"));
+    assert_eq!(std::fs::read(&source).unwrap(), b"{}");
+}
+#[test]
+fn 原生接问不接受普通留言且同一问题不能多别名排队() {
+    // 场景：临时接问只能由一条专用绑定回答，不让直发堵住问题或关联两条问答（issue #022）。
+    let (_dir, home) = new_home();
+    let turn = format!("ccdt-{}", "a".repeat(64));
+    let binding =
+        json!({"op":"bind","alias":"审片","session":"session-x","turn":turn,"provider":"claude"});
+    send(&home, binding.clone());
+    assert!(
+        dispatch(
+            &home,
+            json!({"op":"direct","alias":"审片","text":"一条普通留言"})
+        )
+        .is_err()
+    );
+    let mut other = binding;
+    other["alias"] = json!("同题");
+    assert!(dispatch(&home, other).is_err());
+}

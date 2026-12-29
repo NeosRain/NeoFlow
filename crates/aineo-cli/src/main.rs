@@ -1,6 +1,7 @@
 //! NeoFlow 命令行入口。
 
 mod api;
+mod message;
 mod task;
 use aineo_core::{
     action,
@@ -91,6 +92,9 @@ enum Command {
     /// NeoFlow 任务中心，标准输出为 JSON
     #[command(subcommand)]
     Task(task::Task),
+    /// QQ 消息中心与专属会话工具
+    #[command(subcommand)]
+    Message(message::Message),
     #[cfg(windows)]
     #[command(hide = true)]
     Setup,
@@ -447,6 +451,7 @@ fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         Command::Task(action) => task::run(&home, action)?,
+        Command::Message(action) => message::run(home, action)?,
         Command::Profile(action) => run_profile(&home, action)?,
         Command::Catalog(action) => match action {
             Catalog::Build { dir } => {

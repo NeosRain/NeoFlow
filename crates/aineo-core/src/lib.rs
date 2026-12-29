@@ -18,6 +18,7 @@ pub mod launch;
 pub mod link;
 pub mod logs;
 pub mod manifest;
+pub mod messages;
 pub mod migrate;
 mod oem;
 pub mod prefs;

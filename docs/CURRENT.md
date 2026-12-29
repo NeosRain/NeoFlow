@@ -4,6 +4,7 @@
 |---|---|---|
 | 工作流 | 可用 | `cargo xtask gate/worktree/dispatch/status/land`；`--resume` 可接续中断的会话；DeepSeek 接力、换号续跑暂未接 |
 | 核心库 | registry、launch、github-install、register-naming、activity 已合入 | M1 完成；#001 已修 |
+| 消息中心 | 单机器人、桌面待答、会话专用 MCP、CC Desk 原生接问 | [接入说明](messages.md) |
 | 任务中心 | 本机推理、手动交接、脚本上报、语音与回执 | [使用说明](tasks.md) |
 | CLI | task / list / info / register / uninstall / run / open / stop / install / update / check / mcp / version | 支持 --json |
 | MCP | `aineo mcp`（stdio），37 个工具，写操作记入 `activity.jsonl`；不经手 key、不开放不可逆操作 | 四批全部合入 |

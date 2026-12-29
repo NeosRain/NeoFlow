@@ -1,0 +1,251 @@
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Badge } from "@fluentui/react-components";
+import { Add16Regular, ArrowSync16Regular, ChatEmpty20Regular, Send16Regular } from "@fluentui/react-icons";
+import { t } from "./i18n";
+import { poll } from "./poll";
+import {
+  bindingKey, canRetry, directRequest, pending, validBinding,
+  type Binding, type Change, type Message, type Overview,
+} from "./model/messages";
+import "./messages.css";
+
+type Actions = { busy: boolean; run: (change: Change) => Promise<boolean> };
+const agents = { claude: "Claude", codex: "Codex" };
+const receipts = {
+  direct: "messageQueued", answer: "messageQueued", retry: "qqRetrying",
+  bind: "messageBound", unbind: "messageUnbound",
+} as const;
+
+export function Messages({ notify }: { notify: (message: string) => void }) {
+  const [data, setData] = useState<Overview>();
+  const [loadError, setLoadError] = useState("");
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState(false);
+  const revision = useRef(0);
+
+  async function refresh() {
+    const ticket = ++revision.current;
+    try {
+      const result = await invoke<Overview>("message_center", { request: { op: "overview" } });
+      if (revision.current === ticket) { setData(result); setLoadError(""); }
+    } catch (e) {
+      if (revision.current === ticket) setLoadError(String(e));
+    }
+  }
+
+  useEffect(() => {
+    const stop = poll(async () => { await refresh(); return 4000; });
+    return () => { revision.current++; stop(); };
+  }, []);
+
+  async function run(request: Change) {
+    setBusy(true);
+    setFailure("");
+    try {
+      await invoke("message_center", { request });
+      notify(t(receipts[request.op]));
+      return true;
+    } catch (e) {
+      setFailure(String(e));
+      return false;
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  }
+
+  if (!data) return loadError ? <p role="alert">{loadError} <button onClick={refresh}>{t("retry")}</button></p>
+    : <p>{t("loading")}</p>;
+  return <MessageBoard data={data} error={failure || loadError} busy={busy} run={run}
+    refresh={() => { setFailure(""); void refresh(); }}/>;
+}
+
+const blank: Binding = { provider: "claude", alias: "", session: "", turn: "" };
+function BindForm({ bindings, busy, run, close }: Actions & { bindings: Binding[]; close: () => void }) {
+  const [fields, setFields] = useState(blank);
+  const duplicate = bindings.some(b => b.alias === fields.alias);
+  const valid = validBinding(fields);
+  return <form className="task-card mail-bind" onSubmit={async e => {
+    e.preventDefault();
+    if (!busy && valid && !duplicate && await run({ op: "bind", ...fields })) close();
+  }}>
+    <div className="task-line">
+      <h2>{t("messageBind")}</h2>
+      {bindings.length > 0 && <button disabled={busy} type="button" onClick={close}>{t("cancel")}</button>}
+    </div>
+    <p className="setting-help">{t("messageBindHelp")}</p>
+    <div className="task-inputs">
+      <label>{t("messageAgent")}
+        <select value={fields.provider} disabled={busy} onChange={e =>
+          setFields({ ...fields, provider: e.target.value as Binding["provider"] })}>
+          <option value="claude">Claude</option><option value="codex">Codex</option>
+        </select>
+      </label>
+      <label>{t("messageAlias")}
+        <input required value={fields.alias} maxLength={32} disabled={busy} placeholder={t("messageExample")}
+          onChange={e => setFields({ ...fields, alias: e.target.value })}/>
+      </label>
+      <label className="mail-wide">{t("messageSessionId")}
+        <input required value={fields.session} maxLength={128} disabled={busy} spellCheck={false}
+          onChange={e => setFields({ ...fields, session: e.target.value })}/>
+      </label>
+      <label className="mail-wide">{t("messageTurn")}
+        <input required value={fields.turn} maxLength={128} disabled={busy} placeholder={t("messageTurnExample")}
+          onChange={e => setFields({ ...fields, turn: e.target.value })}/>
+      </label>
+    </div>
+    {duplicate ? <p role="alert">{t("messageDuplicate")}</p> : <span className="setting-help">{t("messageFormat")}</span>}
+    <button className="primary" disabled={busy || !valid || duplicate}>{t("messageBind")}</button>
+  </form>;
+}
+
+function Sessions({ bindings, busy, run }: Actions & { bindings: Binding[] }) {
+  const [binding, setBinding] = useState(!bindings.length);
+  const [selected, setSelected] = useState(bindings.length ? bindingKey(bindings[0]) : "");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const current = bindings.find(b => bindingKey(b) === selected);
+  const draft = drafts[selected] ?? "";
+  const nativeQuestion = current?.provider === "claude" && /^ccdt-[a-f0-9]{64}$/.test(current.turn);
+  const request = directRequest(bindings, selected, draft);
+  const setDraft = (text: string) => setDrafts(prev => ({ ...prev, [selected]: text }));
+
+  return <aside className="mail-column">
+    {bindings.length > 0 && <div className="task-card">
+      <div className="task-line">
+        <h2>{t("messageSessions")} · {bindings.length}</h2>
+        {!binding && <button disabled={busy} onClick={() => setBinding(true)}><Add16Regular/>{t("messageBind")}</button>}
+      </div>
+      <div className="mail-targets" role="group" aria-label={t("messageRecipient")}>
+        {bindings.map(b => <button key={bindingKey(b)} type="button" className="item" title={b.session}
+          aria-pressed={current === b} disabled={busy} onClick={() => setSelected(bindingKey(b))}>
+          <span className="summary"><strong>{b.alias}</strong><small>{agents[b.provider]} · {b.turn}</small></span>
+          {drafts[bindingKey(b)] && <small>{t("messageDraft")}</small>}
+        </button>)}
+      </div>
+      {current && <div className="task-line">
+        <span className="setting-help">{current.session}</span>
+        <button disabled={busy} onClick={() => {
+          if (window.confirm(t("messageUnbindConfirm").replace("{alias}", () => current.alias))) {
+            const { alias, session, turn } = current;
+            void run({ op: "unbind", alias, session, turn });
+          }
+        }}>{t("messageUnbind")}</button>
+      </div>}
+    </div>}
+
+    {(binding || !bindings.length) && <BindForm bindings={bindings} busy={busy}
+      run={async request => {
+        if (!await run(request)) return false;
+        if (request.op === "bind") setSelected(bindingKey(request));
+        return true;
+      }} close={() => setBinding(false)}/>}
+
+    {nativeQuestion ? <p className="task-card setting-help">{t("messageNative")}</p> :
+      (bindings.length > 0 || draft) && <form className="task-card" onSubmit={async e => {
+      e.preventDefault();
+      if (!busy && request && await run(request)) setDraft("");
+    }}>
+      <h2>{t("messageDirect")}</h2>
+      {current ? <strong className="mail-address">@{current.alias} · {agents[current.provider]}</strong>
+        : <p className="mail-warning">{t(draft ? "messageChanged" : "messageRecipient")}</p>}
+      <textarea aria-label={t("messageDirect")} placeholder={t("messageHint")} value={draft} maxLength={2000}
+        disabled={busy || (!current && !draft)} readOnly={!current} rows={3} onChange={e => setDraft(e.target.value)}/>
+      <div className="task-line mail-compose">
+        <small className="setting-help">{t("messageQueueHint")}</small>
+        <button disabled={busy || !request} className="primary"><Send16Regular/>{t("messageSend")}</button>
+      </div>
+    </form>}
+
+    <div className="mail-setup setting-help">
+      <p>{t("messageSetup")}</p>
+      <code>{t("messageMcp")}</code>
+    </div>
+  </aside>;
+}
+
+const qq = {
+  failed: "qqFailed", sent: "qqSent", sending: "qqSending", pending: "qqPending", unknown: "qqUnknown",
+} as const;
+const kinds = { direct: "messageOutgoing", ask: "messageAsk", notify: "messageNotify" } as const;
+const status = { queued: "messageDelivering", received: "messageReceived", stale: "messageStale" } as const;
+
+function RecordRow({ row, busy, run, draft, edit }: Actions & {
+  row: Message; draft: string; edit: (text: string) => void;
+}) {
+  const { id, alias, kind, created_at, delivery } = row;
+  const reply = pending(row);
+  const date = new Date(created_at * 1000);
+  const retry = canRetry(row);
+  return <article className={reply ? "task-card mail-question" : "mail-record"}>
+    <div className="task-line">
+      <span className="mail-sender"><b>{id}</b> <strong>{alias}</strong> · {t(kinds[kind])}</span>
+      <time className="setting-help" title={date.toLocaleString()}>
+        {date.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+      </time>
+    </div>
+    <p className="task-content">{row.text}</p>
+    {row.answer && <p className="task-content mail-answer"><strong>{t("messageAnswer")}</strong>　{row.answer}</p>}
+    <div className="mail-tags">
+      {delivery !== "none" && <span className={retry ? "mail-warning" : "setting-help"}>{t(qq[delivery])}</span>}
+      {row.status !== "pending" && (row.status === "stale" || kind !== "notify") &&
+        <Badge appearance="tint" color={row.status === "received" ? "success" : "subtle"}>{t(status[row.status])}</Badge>}
+      {retry && <>
+        <small className="mail-warning">{t("qqRisk")}</small>
+        <button disabled={busy} onClick={() => {
+          if (window.confirm(t("qqRisk") + "\n" + t("qqConfirm").replace("{id}", id))) void run({ op: "retry", id });
+        }}>{t("qqRetry")}</button>
+      </>}
+    </div>
+    {reply ? <form onSubmit={async e => {
+      e.preventDefault();
+      if (!busy && draft.trim() && await run({ op: "answer", id, text: draft.trim() })) edit("");
+    }}>
+      <textarea aria-label={t("messageReply") + " " + id} rows={2} maxLength={2000} value={draft}
+        placeholder={t("messageReplyHint")} disabled={busy} onChange={e => edit(e.target.value)}/>
+      <button className="primary" disabled={busy || !draft.trim()}>{t("messageReply")} {id}</button>
+    </form> : draft && <p className="task-content mail-warning">{t("messageDraft")}　{draft}</p>}
+  </article>;
+}
+
+export function MessageBoard({ data, busy, error, refresh, run }: Actions & {
+  data: Overview; error: string; refresh: () => void;
+}) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [limit, setLimit] = useState(12);
+  const questions = data.messages.filter(pending);
+  const recent = data.messages.filter(m => !pending(m));
+  const render = (row: Message) => <RecordRow key={row.id} row={row} busy={busy} run={run}
+    draft={drafts[row.id] ?? ""} edit={text => setDrafts(prev => ({ ...prev, [row.id]: text }))}/>;
+
+  return <div className="workbench mailbox">
+    <div className="task-line">
+      <h1>{t("messages")}</h1>
+      <Badge appearance="tint" color={data.online ? "success" : "subtle"}>
+        {t(data.online ? "bridgeOn" : "bridgeOff")}
+      </Badge>
+      <button onClick={refresh} disabled={busy}><ArrowSync16Regular/>{t("messageRefresh")}</button>
+    </div>
+    {!data.online && <p className="mail-warning">{t("bridgeHint")}</p>}
+    {error && <p role="alert">{error}</p>}
+    <div className="mail-grid">
+      <div className="mail-column">
+        <div className="task-line">
+          <h2>{t("messagePending")} · {questions.length}</h2>
+          {questions.length > 0 && data.online &&
+            <span className="setting-help">{t("messageByQQ").replace("{id}", questions[0].id)}</span>}
+        </div>
+        {questions.length ? questions.map(render) : <div className="mail-quiet task-card">
+          <ChatEmpty20Regular/>
+          {t(data.bindings.length ? "messageCaughtUp" : "messageIntro")}
+        </div>}
+        <h2>{t("messageHistory")}</h2>
+        {recent.length ? <div className="task-card mail-records">
+          {recent.slice(0, limit).map(render)}
+          {recent.length > limit && <button onClick={() => setLimit(limit + 12)}>{t("messageMore")}</button>}
+        </div> : <p className="setting-help">{t("messageEmpty")}</p>}
+      </div>
+      <Sessions bindings={data.bindings} run={run} busy={busy}/>
+    </div>
+  </div>;
+}

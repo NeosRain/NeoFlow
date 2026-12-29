@@ -1,5 +1,6 @@
 //! NeoFlow 的 MCP Server（stdio）。工具只调用 aineo-core，和 CLI、GUI 走同一套逻辑。
 
+pub mod mailbox;
 use aineo_core::install::{self, InstallOptions, UpdateOutcome};
 use aineo_core::{
     action, activity, api, backup, catalog, guide,
