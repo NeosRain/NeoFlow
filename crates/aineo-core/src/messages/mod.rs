@@ -14,6 +14,7 @@ const SEND_TIMEOUT: i64 = 120;
 const MAX_RECORDS: usize = 512;
 const MAX_DEDUP: usize = 4096;
 const MAX_RETIRED: usize = 32768;
+const NATIVE_KEY: &str = "native-question";
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -39,6 +40,16 @@ enum Request {
         route: Route,
         text: String,
         key: String,
+    },
+    NativeAsk {
+        #[serde(flatten)]
+        route: Route,
+        text: String,
+    },
+    NativeHold {
+        #[serde(flatten)]
+        route: Route,
+        id: String,
     },
     Poll {
         #[serde(flatten)]
@@ -68,6 +79,7 @@ enum Request {
     Claim,
     Settle {
         id: String,
+        attempt: Option<u32>,
         delivery: Delivery,
         #[serde(rename = "ref")]
         reference: Option<String>,
@@ -84,7 +96,7 @@ enum Provider {
     Codex,
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 struct Route {
     alias: String,
     session: String,
@@ -97,6 +109,8 @@ struct Binding {
     route: Route,
     provider: Provider,
     bound_at: i64,
+    #[serde(default)]
+    bound_ms: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +126,7 @@ enum Kind {
 enum Status {
     Pending,
     Queued,
+    Held,
     Received,
     Stale,
 }
@@ -145,6 +160,8 @@ struct Entry {
     message: Message,
     target: String,
     order: u64,
+    #[serde(default)]
+    attempt: u32,
     sending_since: Option<i64>,
     reference: Option<String>,
 }
@@ -162,6 +179,10 @@ struct State {
     queue_order: u64,
     bindings: Vec<Binding>,
     retired: BTreeSet<String>,
+    #[serde(default)]
+    retired_aliases: BTreeSet<String>,
+    #[serde(default)]
+    retired_unknown: bool,
     records: Vec<Entry>,
     receipts: VecDeque<Receipt>,
 }
@@ -169,6 +190,10 @@ struct State {
 fn digest(value: impl Serialize) -> Result<String, String> {
     let data = serde_json::to_vec(&value).map_err(|_| "消息标识无效")?;
     Ok(hex::encode(Sha256::digest(data)))
+}
+
+fn alias_digest(alias: &str) -> String {
+    hex::encode(Sha256::digest(alias.to_lowercase().as_bytes()))
 }
 
 fn validate_tag(s: &str, max: usize) -> Result<(), String> {
@@ -213,7 +238,7 @@ impl State {
         digest(route)
     }
 
-    fn bind(&mut self, route: Route, provider: Provider, now: i64) -> Result<Value, String> {
+    fn bind(&mut self, route: Route, provider: Provider, now_ms: i64) -> Result<Value, String> {
         validate_tag(&route.alias, 32)?;
         validate_tag(&route.session, 128)?;
         validate_tag(&route.turn, 128)?;
@@ -247,7 +272,8 @@ impl State {
         self.bindings.push(Binding {
             route,
             provider,
-            bound_at: now,
+            bound_at: now_ms / 1000,
+            bound_ms: now_ms,
         });
         Ok(json!({"ok":true}))
     }
@@ -259,6 +285,7 @@ impl State {
             entry.expire();
         }
         self.retired.insert(target);
+        self.retired_aliases.insert(alias_digest(&route.alias));
         Ok(json!({"ok":true}))
     }
 
@@ -277,12 +304,14 @@ impl State {
         let target = self.verify(route)?;
         validate_text(&text)?;
         if self.records.len() >= MAX_RECORDS {
+            let reserved = self.reserved_questions()?;
             let index = self
                 .records
                 .iter()
                 .position(|e| {
                     matches!(e.message.status, Status::Received | Status::Stale)
                         && e.message.delivery != Delivery::Sending
+                        && !reserved.contains(&e.message.id)
                 })
                 .ok_or("消息积压，请先处理待回复和待领取消息")?;
             self.records.remove(index);
@@ -312,6 +341,7 @@ impl State {
             },
             target,
             order,
+            attempt: 0,
             sending_since: None,
             reference: None,
         });
@@ -382,15 +412,20 @@ impl State {
         }
         let id = apply(self)?;
         if self.receipts.len() >= MAX_DEDUP {
+            let reserved = self.reserved_questions()?;
             // 不淘汰仍在等待答复、重试或领取的消息。
             let index = self
                 .receipts
                 .iter()
                 .position(|r| {
-                    !self.records.iter().any(|e| {
-                        e.message.id == r.id
-                            && matches!(e.message.status, Status::Pending | Status::Queued)
-                    })
+                    !reserved.contains(&r.id)
+                        && !self.records.iter().any(|e| {
+                            e.message.id == r.id
+                                && matches!(
+                                    e.message.status,
+                                    Status::Pending | Status::Queued | Status::Held
+                                )
+                        })
                 })
                 .ok_or("消息回执容量已满")?;
             self.receipts.remove(index);
@@ -412,6 +447,11 @@ impl State {
         now: i64,
     ) -> Result<Value, String> {
         self.verify(&route)?;
+        if native_question(self.locate(&route.alias)?.provider, &route.turn)
+            && (kind != Kind::Ask || key != NATIVE_KEY)
+        {
+            return Err("临时接问仅允许一条原生问题".into());
+        }
         validate_tag(&key, 256)?;
         let token = digest(("request", &route, key))?;
         self.once(Some(token), digest((kind, &text))?, |s| {
@@ -419,21 +459,23 @@ impl State {
         })
     }
 
-    fn claim(&mut self, now: i64) -> Value {
+    fn claim(&mut self, now: i64) -> Result<Value, String> {
         let entry = self.records.iter_mut().find(|e| {
             e.message.status == Status::Pending && e.message.delivery == Delivery::Pending
         });
         if let Some(e) = entry {
+            e.attempt = e.attempt.checked_add(1).ok_or("发送尝试次数已耗尽")?;
             e.message.delivery = Delivery::Sending;
             e.sending_since = Some(now);
-            return json!({"message":e.message});
+            return Ok(json!({"message":e.message,"attempt":e.attempt}));
         }
-        json!({"message":null})
+        Ok(json!({"message":null}))
     }
 
     fn settle(
         &mut self,
         id: String,
+        attempt: Option<u32>,
         delivery: Delivery,
         reference: Option<String>,
     ) -> Result<Value, String> {
@@ -455,6 +497,9 @@ impl State {
         if e.message.delivery != Delivery::Sending {
             return Err("该消息未在发送中".into());
         }
+        if attempt.unwrap_or(1) != e.attempt {
+            return Err("此回执不属于当前发送尝试".into());
+        }
         e.message.delivery = delivery;
         e.sending_since = None;
         e.reference = reference;
@@ -467,13 +512,76 @@ impl State {
         Ok(json!({"id":id}))
     }
 
-    fn apply(&mut self, request: Request, now: i64, online: bool) -> Result<Value, String> {
-        match request {
-            Request::Overview => {
-                let messages: Vec<_> = self.records.iter().rev().map(|e| &e.message).collect();
-                Ok(json!({"online":online,"bindings":self.bindings,"messages":messages}))
+    fn native_id(&self, binding: &Binding) -> Result<Option<&str>, String> {
+        if !native_question(binding.provider, &binding.route.turn) {
+            return Ok(None);
+        }
+        let key = digest(("request", &binding.route, NATIVE_KEY))?;
+        Ok(self
+            .receipts
+            .iter()
+            .find(|r| r.key == key)
+            .map(|r| r.id.as_str()))
+    }
+
+    /// 原端已接收但本地尚未解绑时，保留问题及其幂等回执供重启恢复。
+    fn reserved_questions(&self) -> Result<BTreeSet<String>, String> {
+        let mut ids = BTreeSet::new();
+        for b in &self.bindings {
+            if let Some(id) = self.native_id(b)? {
+                ids.insert(id.to_owned());
             }
-            Request::Bind { route, provider } => self.bind(route, provider, now),
+        }
+        Ok(ids)
+    }
+
+    fn native_hold(&mut self, route: Route, id: String) -> Result<Value, String> {
+        let target = self.verify(&route)?;
+        if self.native_id(self.locate(&route.alias)?)? != Some(&id) {
+            return Err("只能暂停本会话的原生问题".into());
+        }
+        let entry = self.entry(&id)?;
+        if entry.target != target
+            || entry.message.kind != Kind::Ask
+            || !matches!(entry.message.status, Status::Queued | Status::Held)
+        {
+            return Err("只能暂停已排队的原生答复".into());
+        }
+        entry.message.status = Status::Held;
+        Ok(json!({"id":id}))
+    }
+
+    fn overview(&self, online: bool) -> Result<Value, String> {
+        let mut bindings = Vec::with_capacity(self.bindings.len());
+        for b in &self.bindings {
+            let mut row = json!(b);
+            row["rebound"] = json!(
+                self.retired_unknown
+                    || self.retired_aliases.contains(&alias_digest(&b.route.alias))
+            );
+            row["native_id"] = json!(self.native_id(b)?);
+            bindings.push(row);
+        }
+        let messages: Vec<_> = self.records.iter().rev().map(|e| &e.message).collect();
+        Ok(
+            json!({"online":online,"bindings":bindings,"messages":messages,
+            "retired_aliases":self.retired_aliases,"retired_unknown":self.retired_unknown}),
+        )
+    }
+
+    fn apply(&mut self, request: Request, now_ms: i64, online: bool) -> Result<Value, String> {
+        let now = now_ms / 1000;
+        match request {
+            Request::Overview => self.overview(online),
+            Request::Bind { route, provider } => self.bind(route, provider, now_ms),
+            Request::NativeAsk { route, text } => {
+                if !native_question(Provider::Claude, &route.turn) {
+                    return Err("请核对 CC Desk 原生问题标识".into());
+                }
+                self.bind(route.clone(), Provider::Claude, now_ms)?;
+                self.post(Kind::Ask, route, NATIVE_KEY.into(), text, now)
+            }
+            Request::NativeHold { route, id } => self.native_hold(route, id),
             Request::Unbind { route } => self.unbind(route),
             Request::Ask { route, text, key } => self.post(Kind::Ask, route, key, text, now),
             Request::Notify { route, text, key } => self.post(Kind::Notify, route, key, text, now),
@@ -522,12 +630,13 @@ impl State {
                     .ok_or("未找到引用的问题，请用 Q 编号回答")?;
                 Ok(json!({"id":e.message.id}))
             }
-            Request::Claim => Ok(self.claim(now)),
+            Request::Claim => self.claim(now),
             Request::Settle {
                 id,
+                attempt,
                 delivery,
                 reference,
-            } => self.settle(id, delivery, reference),
+            } => self.settle(id, attempt, delivery, reference),
             Request::Retry { id } => {
                 let e = self.entry(&id)?;
                 if e.message.status != Status::Pending
@@ -553,7 +662,10 @@ fn event_key(event: Option<String>) -> Result<Option<String>, String> {
 
 impl Entry {
     fn expire(&mut self) {
-        if matches!(self.message.status, Status::Pending | Status::Queued) {
+        if matches!(
+            self.message.status,
+            Status::Pending | Status::Queued | Status::Held
+        ) {
             self.message.status = Status::Stale;
             if self.message.delivery == Delivery::Pending {
                 self.message.delivery = Delivery::None;

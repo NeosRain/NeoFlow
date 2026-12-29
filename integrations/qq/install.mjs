@@ -48,6 +48,53 @@ function inject(source) {
   return source;
 }
 
+// 仅修改有完整旧版发送逻辑的宿主。允许由上一版安装器原样生成的 v1 升级。
+function isolateLegacy(source) {
+  if (!source.includes('async function send(text)') && !source.includes('outbox.txt')) return source;
+  const once=(a,b)=>{
+    if (source.split(a).length!==2) throw Error('无法匹配原桥兼容逻辑，未安装');
+    source=source.replace(a,()=>b);
+  };
+  once('// NeoFlow QQ v1', "// NeoFlow QQ v2\nimport { replies as neoReplies, confirmed as neoConfirmed } from './neoflow/legacy.mjs';");
+  once('async function onC2C(d) {', [
+    'async function onC2C(d) {',
+    '  if (!neoLink) return neoHandle(d);',
+    '  const target = {openid:d.author?.user_openid ?? d.author?.id, msgId:d.id, seq:0};',
+    '  return neoReplies.run(target, () => neoHandle(d));',
+    '}',
+    'async function neoHandle(d) {',
+  ].join('\n'));
+  once("  const ob = path.join(DIR, 'outbox.txt');",
+    "  if (neoLink) return neoLink.drainLegacy(send);\n  const ob = path.join(DIR, 'outbox.txt');");
+  once('  const t = replyTo;', '');
+  once('  if (!replyTo) return log(',[
+    '  const t = neoReplies.getStore() ?? replyTo;',
+    '  let complete = true;',
+    '  const deliver = async (method, path, body) => {',
+    '    if (!neoLink) return api(method, path, body);',
+    '    if (!t || neoLink.owner() !== t.openid) throw Error("原桥主人已变更");',
+    '    return path.endsWith("/messages") ? neoConfirmed(api, method, path, body) : api(method, path, body);',
+    '  };',
+    '  if (!t) return log(',
+  ].join('\n'));
+  once('  const max = 5 - imgs.length,', '  const max = (neoLink ? 4 : 5) - imgs.length,');
+  once('    if (parts.length === max && s.length) parts',
+    '    if (parts.length === max && s.length) complete = false;\n    if (parts.length === max && s.length) parts');
+  const apiCall = "await api('POST', '/v2/users/' + t.openid";
+  if (source.split(apiCall).length !== 4) throw Error('原桥发送入口已变化，未安装');
+  source=source.replaceAll(apiCall, "await deliver('POST', '/v2/users/' + t.openid");
+  once("    catch (e) { log('回复失败', e.message); break; }",
+    "    catch (e) { complete = false; log('回复失败'); break; }");
+  once("    } catch (e) { log('发图失败', p, e.message); }",
+    "    } catch (e) { complete = false; log('发图失败'); }");
+  const end = source.match(/\r?\n  }\r?\n}\r?\n\/\/ 主动通知：/g);
+  if (end?.length!==1) throw Error('原桥通知段变化，未安装');
+  once(end[0], '\n  }\n  return complete;\n}\n// 主动通知：');
+  const tell="await ccdt(['tell', s, text]); return send('↪ 已追加到正在进行的这一轮');";
+  if(source.includes(tell)) once(tell, "const result = await ccdt(['tell', s, text]); return send(result.code === 0 ? '↪ 已追加到正在进行的这一轮' : '追加未确认，请在原会话核对');");
+  return source;
+}
+
 export function install(path, executable, dry = false) {
   const dir = realpathSync(path), exe = realpathSync(executable);
   const original = join(dir, 'bridge.mjs'), sub = join(dir,'neoflow'), cfg = join(sub,'link.json');
@@ -61,14 +108,15 @@ export function install(path, executable, dry = false) {
   if (config.ownerDigest !== ownerDigest || config.exe !== exe) throw Error('原主人或程序路径发生变化，请先检查待发送内容');
   const current = get(original);
   const before = existsSync(saved) ? get(saved) : current;
-  const after = inject(before);
-  if (current !== before && current !== after) throw Error('原桥已被修改，保留用户改动');
+  const v1 = inject(before);
+  const after = isolateLegacy(v1);
+  if (current !== before && current !== v1 && current !== after) throw Error('原桥已被修改，保留用户改动');
   const check = spawnSync(process.execPath,['--input-type=module','--check'],{input:after,windowsHide:true});
   if (check.status !== 0) throw Error('接线语法检查失败');
   if (dry) return;
   mkdirSync(sub,{recursive:true});
   if (!existsSync(saved)) writeFileSync(saved,before,{flag:'wx',mode:0o600});
-  for (const script of ['bridge.mjs','link.mjs','claude.mjs']) put(join(sub,script),get(join(here,script)));
+  for (const script of ['bridge.mjs','link.mjs','claude.mjs','legacy.mjs']) put(join(sub,script),get(join(here,script)));
   if (!existsSync(cfg)) writeFileSync(cfg,JSON.stringify(config,null,2),{flag:'wx',mode:0o600});
   if (current !== after) put(original,after);
 }

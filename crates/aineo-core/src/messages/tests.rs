@@ -189,7 +189,7 @@ fn 发送回执只允许明确重试且引用精确匹配问题() {
     assert_eq!(send(&home, json!({"op":"claim"}))["message"]["id"], "Q1");
     send(
         &home,
-        json!({"op":"settle","id":"Q1","delivery":"sent","ref":"r1"}),
+        json!({"op":"settle","id":"Q1","delivery":"sent","attempt":2,"ref":"r1"}),
     );
     assert_eq!(send(&home, json!({"op":"resolve","ref":"r1"}))["id"], "Q1");
     assert!(dispatch(&home, json!({"op":"resolve","ref":"R1"})).is_err());
@@ -370,4 +370,218 @@ fn 原生接问不接受普通留言且同一问题不能多别名排队() {
     let mut other = binding;
     other["alias"] = json!("同题");
     assert!(dispatch(&home, other).is_err());
+}
+
+#[test]
+fn 同一消息重试后拒绝前一次或未编号的迟到回执() {
+    // 场景：第一次结果不明，重试后旧回执到达，只能由当前发送的编号结算（issue #023）。
+    let (_dir, home) = new_home();
+    bind(&home);
+    send(&home, question());
+    assert_eq!(send(&home, json!({"op":"claim"}))["attempt"], 1);
+    send(&home, json!({"op":"settle","id":"Q1","delivery":"unknown"}));
+    send(&home, json!({"op":"retry","id":"Q1"}));
+    assert_eq!(send(&home, json!({"op":"claim"}))["attempt"], 2);
+    assert!(
+        dispatch(
+            &home,
+            json!({"op":"settle","id":"Q1","delivery":"sent","attempt":1,"ref":"old"})
+        )
+        .is_err()
+    );
+    assert!(dispatch(&home, json!({"op":"settle","id":"Q1","delivery":"failed"})).is_err());
+    assert!(dispatch(&home, json!({"op":"resolve","ref":"old"})).is_err());
+    send(
+        &home,
+        json!({"op":"settle","id":"Q1","delivery":"sent","attempt":2,"ref":"new"}),
+    );
+    assert_eq!(send(&home, json!({"op":"resolve","ref":"new"}))["id"], "Q1");
+}
+
+#[test]
+fn 旧发送中记录保留兼容且下一次必须带编号() {
+    // 场景：旧版已发出但尚未结算的记录迁移后，旧版回执可结算一次，手动重试按第二次发送计（issue #023）。
+    let (_dir, home) = new_home();
+    bind(&home);
+    send(&home, question());
+    send(&home, json!({"op":"claim"}));
+    let path = home.root.join("messages.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    old["records"][0].as_object_mut().unwrap().remove("attempt");
+    std::fs::write(path, serde_json::to_vec(&old).unwrap()).unwrap();
+    send(&home, json!({"op":"settle","id":"Q1","delivery":"failed"}));
+    send(&home, json!({"op":"retry","id":"Q1"}));
+    assert_eq!(send(&home, json!({"op":"claim"}))["attempt"], 2);
+}
+
+#[test]
+fn 原生接问单事务落盘且结果待核对不再投递() {
+    // 场景：原生问题创建失败不留绑定，排队答案结果不明时隔离，解绑使其失效（issue #024）。
+    let (_dir, home) = new_home();
+    let turn = format!("ccdt-{}", "a".repeat(64));
+    let ask = json!({"op":"native_ask","alias":"审片","session":"c1","turn":turn,"text":"剪辑？"});
+    let mut bad = ask.clone();
+    bad["text"] = json!("");
+    assert!(dispatch(&home, bad).is_err());
+    assert_eq!(send(&home, json!({"op":"overview"}))["bindings"], json!([]));
+    let mut wrong = ask.clone();
+    wrong["turn"] = json!(format!("ccdt-{}", "A".repeat(64)));
+    assert!(dispatch(&home, wrong).is_err());
+    assert_eq!(send(&home, ask.clone())["id"], "Q1");
+    assert_eq!(send(&home, ask.clone())["id"], "Q1");
+    let mut elsewhere = ask.clone();
+    elsewhere["session"] = json!("c2");
+    assert!(dispatch(&home, elsewhere).is_err());
+    let mut other = ask;
+    other["op"] = json!("ask");
+    other["key"] = json!("ordinary");
+    assert!(dispatch(&home, other).is_err());
+    let hold = json!({"op":"native_hold","alias":"审片","session":"c1","turn":turn,"id":"Q1"});
+    assert!(dispatch(&home, hold.clone()).is_err());
+    send(&home, json!({"op":"answer","id":"Q1","text":"可以"}));
+    send(&home, hold.clone());
+    send(&home, hold);
+    let view = send(&home, json!({"op":"overview"}));
+    assert_eq!(view["bindings"][0]["native_id"], "Q1");
+    assert_eq!(view["messages"][0]["status"], "held");
+    assert_eq!(
+        send(
+            &home,
+            json!({"op":"poll","alias":"审片","session":"c1","turn":turn})
+        ),
+        json!({"message":null})
+    );
+    send(
+        &home,
+        json!({"op":"unbind","alias":"审片","session":"c1","turn":turn}),
+    );
+    assert_eq!(
+        send(&home, json!({"op":"overview"}))["messages"][0]["status"],
+        "stale"
+    );
+}
+
+#[test]
+fn 旧版两步接问不重复创建且普通问答不能转待核对() {
+    // 场景：接问升级兼容旧版按 native-question 登记的题目，普通会话不允许转为 held（issue #024）。
+    let (_dir, home) = new_home();
+    let turn = format!("ccdt-{}", "b".repeat(64));
+    send(
+        &home,
+        json!({"op":"bind","alias":"审片","session":"c1","turn":turn,"provider":"claude"}),
+    );
+    send(
+        &home,
+        json!({"op":"ask","alias":"审片","session":"c1","turn":turn,"text":"确认？","key":"native-question"}),
+    );
+    assert_eq!(
+        send(
+            &home,
+            json!({"op":"native_ask","alias":"审片","session":"c1","turn":turn,"text":"确认？"})
+        )["id"],
+        "Q1"
+    );
+    assert!(
+        dispatch(
+            &home,
+            json!({"op":"native_ask","alias":"审片","session":"c1","turn":turn,"text":"另一题？"})
+        )
+        .is_err()
+    );
+    bind(&home);
+    send(&home, question());
+    send(&home, json!({"op":"answer","id":"Q2","text":"好"}));
+    assert!(
+        dispatch(
+            &home,
+            json!({"op":"native_hold","alias":"输入法","session":"codex-a","turn":"run1","id":"Q2"})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn 解绑后别名历史摘要和重绑毫秒可跨进程恢复() {
+    // 场景：同一别名仅大小写改变，解绑后跨进程重绑仍可判断旧消息（issue #026）。
+    let (_dir, home) = new_home();
+    send(
+        &home,
+        json!({"op":"bind","alias":"ABC","session":"s1","turn":"t1","provider":"codex"}),
+    );
+    let view = send(&home, json!({"op":"overview"}));
+    assert_eq!(view["bindings"][0]["rebound"], false);
+    assert_eq!(
+        view["bindings"][0]["bound_ms"].as_i64().unwrap() / 1000,
+        view["bindings"][0]["bound_at"].as_i64().unwrap()
+    );
+    send(
+        &home,
+        json!({"op":"unbind","alias":"ABC","session":"s1","turn":"t1"}),
+    );
+    let view = send(&home, json!({"op":"overview"}));
+    assert_eq!(
+        view["retired_aliases"],
+        json!(["ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"])
+    );
+    send(
+        &home,
+        json!({"op":"bind","alias":"abc","session":"s2","turn":"t2","provider":"claude"}),
+    );
+    assert_eq!(
+        send(&home, json!({"op":"overview"}))["bindings"][0]["rebound"],
+        true
+    );
+    let db = home.root.join("messages.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&db).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("retired_aliases");
+    old.as_object_mut().unwrap().remove("retired_unknown");
+    old["bindings"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("bound_ms");
+    old["bindings"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("rebound");
+    std::fs::write(db, serde_json::to_vec(&old).unwrap()).unwrap();
+    let legacy = send(&home, json!({"op":"overview"}));
+    assert_eq!(legacy["retired_unknown"], true);
+    assert_eq!(legacy["bindings"][0]["rebound"], true);
+    assert_eq!(
+        legacy["bindings"][0]["bound_ms"].as_i64().unwrap() % 1000,
+        999
+    );
+}
+
+#[test]
+fn 接问已领取但解绑未完成时不能被新消息淘汰() {
+    // 场景：原生交付已确认，解绑进程意外退出，队列写满后仍可按原编号恢复解绑（issue #024）。
+    let (_dir, home) = new_home();
+    let turn = format!("ccdt-{}", "c".repeat(64));
+    send(
+        &home,
+        json!({"op":"native_ask","alias":"审片","session":"c1","turn":turn,"text":"确认？"}),
+    );
+    send(&home, json!({"op":"answer","id":"Q1","text":"同意"}));
+    send(
+        &home,
+        json!({"op":"ack","alias":"审片","session":"c1","turn":turn,"id":"Q1"}),
+    );
+    bind(&home);
+    let db = home.root.join("messages.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&db).unwrap()).unwrap();
+    let mut history = old["records"][0].clone();
+    history["message"]["alias"] = json!("历史");
+    history["target"] = json!("d".repeat(64));
+    for i in 2..=512 {
+        history["message"]["id"] = json!(format!("Q{i}"));
+        old["records"].as_array_mut().unwrap().push(history.clone());
+    }
+    old["last_id"] = json!(512);
+    std::fs::write(db, serde_json::to_vec(&old).unwrap()).unwrap();
+    send(&home, question());
+    let view = send(&home, json!({"op":"overview"}));
+    assert_eq!(view["bindings"][0]["native_id"], "Q1");
+    assert_eq!(view["messages"][511]["id"], "Q1");
+    assert_eq!(view["messages"][511]["status"], "received");
 }

@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join, isAbsolute } from 'node:path';
 import { execFile } from 'node:child_process';
+import { createLegacy } from './legacy.mjs';
 import { adapter, client } from './claude.mjs';
 import { createBridge } from './bridge.mjs';
 
@@ -41,6 +42,7 @@ export function link({ dir, api, log, legacyProject }) {
   let timer;
   return {
     ...bridge,
+    drainLegacy: createLegacy(dir,bridge.owner,log),
     online() {
       if (timer) return;
       void bridge.pump();

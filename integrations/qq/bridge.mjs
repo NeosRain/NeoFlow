@@ -95,7 +95,7 @@ export function createBridge({ rpc, api, owners, ownerDigest, native, legacyProj
       }
     }
     if (!d.attachments?.length && legacy.test(text)) return false;
-    const { bindings, messages } = await rpc({ op: 'overview' });
+    const { bindings, messages, retired_aliases = [], retired_unknown } = await rpc({ op: 'overview' });
     const pending = messages.filter(m => m.kind === 'ask' && m.status === 'pending');
     const read = /^\/待答\s+(Q\d+)(?:\s+(\d+))?$/i.exec(text);
     if (read) return detail(pending, read[1].toUpperCase(), Number(read[2] ?? 1));
@@ -106,10 +106,21 @@ export function createBridge({ rpc, api, owners, ownerDigest, native, legacyProj
       if (!direct) return hint;
       const [, name, body] = direct;
       const target = bindings.find(b => b.alias.toLowerCase() === name.toLowerCase());
-      if (!target) return legacyProject(name) === true ? false : '未找到此会话。请用 /会话 查看完整别名。';
+      if (!target) {
+        if (retired_unknown || retired_aliases.includes(hash(name.toLowerCase()))) {
+          return '别名已解绑或缺少绑定历史，不能转给同名旧项目。请用 /会话 核对。';
+        }
+        return legacyProject(name) === true ? false : '未找到此会话。请用 /会话 查看完整别名。';
+      }
       if (d.attachments?.length) return '消息中心目前仅接收文字，附件未转发。';
       if (target.provider === 'claude' && /^ccdt-[a-f0-9]{64}$/.test(target.turn)) return '临时接问只处理原问题，请用 Q 编号回复。';
-      if (timestamp < target.bound_at * 1000) return '会话绑定已经变化，请用 /会话 确认后重发。';
+      // 重绑后缺少平台时间或时间与绑定相同，无法证明目标。首次绑定仍兼容旧事件格式。
+      const bound = target.bound_ms ?? target.bound_at * 1000;
+      if (target.rebound
+        ? !d.timestamp || !Number.isFinite(bound) || timestamp <= bound
+        : d.timestamp && timestamp < target.bound_at * 1000) {
+        return '会话绑定已经变化，请用 /会话 确认后重发。';
+      }
       const { alias, session, turn } = target;
       const { id } = await rpc({ op: 'direct', alias, session, turn, text: body, event });
       if (!/^M\d+$/.test(id)) throw Error('未确认');
@@ -158,7 +169,7 @@ export function createBridge({ rpc, api, owners, ownerDigest, native, legacyProj
       const id = owner();
       if (!id) return;
       if (native?.tick) void native.tick(() => owner() === id).catch(() => log('CC Desk 待答同步失败'));
-      const { message } = await rpc({ op: 'claim' });
+      const { message, attempt } = await rpc({ op: 'claim' });
       if (!message) return;
       const ask = message.kind === 'ask';
       const prefix = message.id + ' · ' + message.alias + '\n';
@@ -166,6 +177,7 @@ export function createBridge({ rpc, api, owners, ownerDigest, native, legacyProj
       const more = ask ? '…（全文 /待答 ' + message.id + '）' : '…（全文在 NeoFlow）';
       const content = clipped(prefix + message.text, 1500 - suffix.length, more) + suffix;
       const receipt = { op: 'settle', id: message.id, delivery: 'unknown' };
+      if (attempt !== undefined) receipt.attempt = attempt;
       try {
         const response = await post(id, { content });
         if (typeof response?.id === 'string' && response.id) {
@@ -187,5 +199,5 @@ export function createBridge({ rpc, api, owners, ownerDigest, native, legacyProj
     }
   }
 
-  return { handle, pump };
+  return { handle, pump, owner };
 }

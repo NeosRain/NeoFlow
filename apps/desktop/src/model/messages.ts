@@ -2,7 +2,7 @@ export type Binding = { alias: string; provider: "claude" | "codex"; session: st
 export type Message = {
   id: string; alias: string; text: string; answer: string | null; created_at: number;
   kind: "ask" | "notify" | "direct";
-  status: "pending" | "queued" | "received" | "stale";
+  status: "pending" | "queued" | "received" | "stale" | "held";
   delivery: "pending" | "sending" | "sent" | "failed" | "unknown" | "none";
 };
 export type Overview = { online: boolean; bindings: Binding[]; messages: Message[] };
@@ -25,10 +25,14 @@ export function bindingKey({ alias, provider, session, turn }: Binding) {
   return JSON.stringify([provider, alias, session, turn]);
 }
 
+export function isNativeQuestion(target: Binding) {
+  return target.provider === "claude" && /^ccdt-[a-f0-9]{64}$/.test(target.turn);
+}
+
 export function directRequest(bindings: Binding[], key: string, draft: string): Change | undefined {
   const target = bindings.find(b => bindingKey(b) === key);
   const text = draft.trim();
-  if (!target || !text || Array.from(text).length > 2000) return;
+  if (!target || isNativeQuestion(target) || !text || Array.from(text).length > 2000) return;
   const { alias, session, turn } = target;
   return { op: "direct", alias, session, turn, text };
 }
