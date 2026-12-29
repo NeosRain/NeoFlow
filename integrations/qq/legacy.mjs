@@ -1,8 +1,8 @@
-// 老项目的异步回调各自携带原消息。老通知独立发送，不借用最近一条用户回复。
+// 老项目的异步回调各自携带原消息。兼容通知只进本地队列，不借用用户消息。
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { lstatSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 
 export const replies = new AsyncLocalStorage();
 
@@ -12,32 +12,98 @@ export async function confirmed(api, method, path, body) {
   return result;
 }
 
-export function createLegacy(dir, owner, log) {
+// 严格匹配本版本的认领文件。历史 .pending 可能已经发送，永远只供人工核对。
+const ready = /^outbox-([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})-([a-f0-9]{64})\.ready$/;
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const image = /\.(?:png|jpe?g|gif|webp|bmp|svg|avif|heic|tiff?|ico)\b|!\[[^\]]*\]\(|data:image\/|<img\b/i;
+
+function regular(file) {
+  const row = lstatSync(file, {throwIfNoEntry:false});
+  if (row && (!row.isFile() || row.nlink !== 1)) throw Error('只接收独立的普通文件');
+  return row;
+}
+
+function decode(bytes) {
+  let text;
+  try {
+    text = new TextDecoder('utf-8', {fatal:true}).decode(bytes);
+  } catch {
+    return null;
+  }
+  if (!text.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text) ||
+      Array.from(text).length > 2000 || image.test(text)) return null;
+  return text;
+}
+
+export function createLegacy(dir, owner, log, rpc) {
   const source = join(dir, 'outbox.txt');
   let busy = false;
-  return async function drain(deliver) {
+
+  function review(file, key, reason) {
+    const path = join(dir, 'outbox-' + key + '.review');
+    if (!regular(path)) renameSync(file, path);
+    log(reason, key);
+  }
+
+  async function enqueue(file, key, expectedDigest) {
+    const row = regular(file);
+    if (!row) return;
+    const bytes = row.size <= 8003 ? readFileSync(file) : null;
+    if (bytes && digest(bytes) !== expectedDigest) {
+      return review(file, key, '兼容通知在重试前已变更，请人工核对');
+    }
+    const text = bytes && decode(bytes);
+    if (!text) {
+      return review(file, key, '兼容通知格式需人工核对');
+    }
+    const result = await replies.run({msgId:null, seq:0}, () =>
+      rpc({op:'script_notify', source:'旧桥', key, text}));
+    if (typeof result?.id !== 'string' || !/^N[1-9]\d*$/.test(result.id)) {
+      throw Error('本地队列未确认');
+    }
+    const after = regular(file);
+    if (!after) return;
+    // 写入方可能尚未关闭旧文件。不能用初稿的回执删除修改后的数据。
+    if (after.ino !== row.ino || after.size !== bytes.length || !bytes.equals(readFileSync(file))) {
+      return review(file, key, '兼容通知已变更，请人工核对');
+    }
+    unlinkSync(file);
+  }
+
+  return async function drain() {
     if (busy) return;
     busy = true;
-    let retained;
     try {
-      const entry = lstatSync(source, {throwIfNoEntry:false});
-      if (!entry) return;
-      if (!entry.isFile() || entry.isSymbolicLink()) throw Error('文件类型不正确');
-      const openid = owner();
-      if (!openid) throw Error('未确认主人');
-      const name = 'outbox-' + randomUUID() + '.pending';
-      const path = join(dir,name);
-      renameSync(source,path);
-      retained = name;
-      const text = readFileSync(path, 'utf8');
-      if (text.trim()) {
-        const target = {openid, msgId:null, seq:0};
-        const success = await replies.run(target, () => deliver(text));
-        if (success !== true) throw Error('平台未确认全部内容');
+      const expected = owner();
+      if (!expected) return;
+      try {
+        const row = regular(source);
+        if (row) {
+          const key = randomUUID();
+          if (row.size > 8003) review(source,key,'兼容通知过长，请人工核对');
+          else {
+            // 认领与原文摘要同时落盘。首次提交后即使进程终止也能发现写方仍在改稿。
+            const hash = digest(readFileSync(source));
+            renameSync(source, join(dir, 'outbox-' + key + '-' + hash + '.ready'));
+          }
+        }
+      } catch {
+        log('兼容通知认领失败，保留原文件');
       }
-      unlinkSync(path);
+      for (const name of readdirSync(dir)) {
+        const match = ready.exec(name);
+        if (!match) continue;
+        if (owner() !== expected) return;
+        try {
+          await enqueue(join(dir, name), match[1],match[2]);
+        } catch {
+          log('兼容通知入队未确认，等待核对或重试', match[1]);
+        }
+      }
     } catch {
-      log('兼容通知未确认，请核对', retained ?? 'outbox.txt');
-    } finally { busy = false; }
+      log('兼容通知目录或主人校验失败');
+    } finally {
+      busy = false;
+    }
   };
 }

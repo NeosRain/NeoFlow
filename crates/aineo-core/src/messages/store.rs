@@ -1,5 +1,7 @@
 //! 锁住独立的文件，数据替换不会换掉锁。空轮询不重写消息正文。
-use super::{Delivery, Home, Kind, Request, State, Status, Value, digest};
+use super::{
+    Delivery, Home, Kind, Request, SCRIPT_PREFIX, State, Status, Value, digest, validate_source,
+};
 use crate::{prefs::atomic_write_bytes, registry::checked_child};
 use std::{
     collections::{HashMap, HashSet},
@@ -76,13 +78,24 @@ fn validate(state: &State) -> Result<(), String> {
             m.id.strip_prefix(prefix)
                 .and_then(|v| v.parse::<u64>().ok())
                 .ok_or("消息中心编号无效")?;
+        let valid_target = if let Some(source) = m.alias.strip_prefix(SCRIPT_PREFIX) {
+            validate_source(source)?;
+            m.kind == Kind::Notify
+                && entry.target == m.alias
+                && entry.order == 0
+                && m.answer.is_none()
+                && matches!(m.status, Status::Pending | Status::Received | Status::Stale)
+        } else {
+            !entry.target.starts_with(SCRIPT_PREFIX)
+                && (matches!(m.status, Status::Received | Status::Stale)
+                    || targets.get(&entry.target) == Some(&&m.alias))
+        };
         if n == 0
             || n > state.last_id
             || !ids.insert(n)
             || entry.reference.as_ref().is_some_and(|r| !refs.insert(r))
             || (m.delivery == Delivery::Sending) != entry.sending_since.is_some()
-            || (matches!(m.status, Status::Pending | Status::Queued | Status::Held)
-                && targets.get(&entry.target) != Some(&&m.alias))
+            || !valid_target
         {
             return Err("消息中心编号、回执或目标冲突，请核对备份".into());
         }

@@ -15,6 +15,8 @@ const MAX_RECORDS: usize = 512;
 const MAX_DEDUP: usize = 4096;
 const MAX_RETIRED: usize = 32768;
 const NATIVE_KEY: &str = "native-question";
+// 会话别名禁止斜杠，脚本标识不会和会话别名或路由摘要重叠。
+const SCRIPT_PREFIX: &str = "脚本/";
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -40,6 +42,11 @@ enum Request {
         route: Route,
         text: String,
         key: String,
+    },
+    ScriptNotify {
+        source: String,
+        key: String,
+        text: String,
     },
     NativeAsk {
         #[serde(flatten)]
@@ -213,6 +220,14 @@ fn validate_text(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_source(source: &str) -> Result<(), String> {
+    validate_tag(source, 64)?;
+    if source.contains(['@', '/', '\\']) {
+        return Err("脚本名不能包含 @ 或斜杠".into());
+    }
+    Ok(())
+}
+
 fn native_question(provider: Provider, turn: &str) -> bool {
     provider == Provider::Claude
         && turn.strip_prefix("ccdt-").is_some_and(|digest| {
@@ -297,11 +312,11 @@ impl State {
     fn create(
         &mut self,
         kind: Kind,
-        route: &Route,
+        alias: String,
+        target: String,
         text: String,
         now: i64,
     ) -> Result<String, String> {
-        let target = self.verify(route)?;
         validate_text(&text)?;
         if self.records.len() >= MAX_RECORDS {
             let reserved = self.reserved_questions()?;
@@ -331,7 +346,7 @@ impl State {
         self.records.push(Entry {
             message: Message {
                 id: id.clone(),
-                alias: route.alias.clone(),
+                alias,
                 kind,
                 text,
                 answer: None,
@@ -446,7 +461,7 @@ impl State {
         text: String,
         now: i64,
     ) -> Result<Value, String> {
-        self.verify(&route)?;
+        let target = self.verify(&route)?;
         if native_question(self.locate(&route.alias)?.provider, &route.turn)
             && (kind != Kind::Ask || key != NATIVE_KEY)
         {
@@ -455,7 +470,23 @@ impl State {
         validate_tag(&key, 256)?;
         let token = digest(("request", &route, key))?;
         self.once(Some(token), digest((kind, &text))?, |s| {
-            s.create(kind, &route, text, now)
+            s.create(kind, route.alias, target, text, now)
+        })
+    }
+
+    fn script_notify(
+        &mut self,
+        source: String,
+        key: String,
+        text: String,
+        now: i64,
+    ) -> Result<Value, String> {
+        validate_source(&source)?;
+        validate_tag(&key, 256)?;
+        let token = digest(("script_notify", &source, key))?;
+        let name = format!("{SCRIPT_PREFIX}{source}");
+        self.once(Some(token), digest((Kind::Notify, &text))?, |s| {
+            s.create(Kind::Notify, name.clone(), name, text, now)
         })
     }
 
@@ -585,6 +616,9 @@ impl State {
             Request::Unbind { route } => self.unbind(route),
             Request::Ask { route, text, key } => self.post(Kind::Ask, route, key, text, now),
             Request::Notify { route, text, key } => self.post(Kind::Notify, route, key, text, now),
+            Request::ScriptNotify { source, key, text } => {
+                self.script_notify(source, key, text, now)
+            }
             Request::Poll { route } => Ok(json!({"message":self.head(&self.verify(&route)?)})),
             Request::Ack { route, id } => self.ack(route, id),
             Request::Answer { id, text, event } => {
@@ -610,13 +644,9 @@ impl State {
                 {
                     return Err("直发目标已变更，请重新选择".into());
                 }
-                let route = Route {
-                    alias,
-                    session: route.session.clone(),
-                    turn: route.turn.clone(),
-                };
-                self.once(event_key(event)?, digest(("direct", &route, &text))?, |s| {
-                    s.create(Kind::Direct, &route, text, now)
+                let target = self.verify(route)?;
+                self.once(event_key(event)?, digest(("direct", route, &text))?, |s| {
+                    s.create(Kind::Direct, alias, target, text, now)
                 })
             }
             Request::Resolve { reference } => {

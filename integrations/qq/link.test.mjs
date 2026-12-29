@@ -33,6 +33,9 @@ test('原桥接线保留完整备份，重复安装不改变桥内容，拒绝�
   writeFileSync(path,fixture);
   install(dir,process.execPath);
   const first=readFileSync(path,'utf8');
+  // PowerShell 5.1 需要 BOM。校验器和通知脚本必须随桥安装。
+  assert.equal(readFileSync(join(dir,'neoflow','notify.ps1'),'utf8').charCodeAt(0),0xfeff);
+  assert.ok(readFileSync(join(dir,'neoflow','ccdt-guard.mjs'),'utf8').length);
   assert.equal(readFileSync(join(dir,'neoflow','bridge.original'),'utf8'),fixture);
   assert.ok(first.indexOf('await neoLink.handle(d)') < first.indexOf('replyTo ='));
   assert.ok(first.includes('await neoLink.handle(d)'));

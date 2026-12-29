@@ -95,6 +95,30 @@ function isolateLegacy(source) {
   return source;
 }
 
+// 旧备份一律保留。历史 .pending 不能判定是否已送达，由人工核对。
+function migrateLegacy(source) {
+  if (!source.includes('// NeoFlow QQ v2')) return source;
+  const once=(from,to)=>{
+    if(source.split(from).length!==2) throw Error('旧版通知段不匹配，未安装');
+    source=source.replace(from,()=>to);
+  };
+  const timer=source.match(/\/\/ 主动通知：[^\n]*\nsetInterval\(async \(\) => \{\r?\n  if \(neoLink\) return neoLink\.drainLegacy\(send\);[\s\S]*?\r?\n\}, 15000\);/g);
+  if (timer?.length!==1 || !timer[0].includes("path.join(DIR, 'outbox.txt')")) throw Error('缺少已知通知入口');
+  once(timer[0], [
+    '// 兼容入站仅向本机消息中心交件。停用时文件留在原处。',
+    'if (neoLink) setInterval(() => neoLink.drainLegacy(), 15000);',
+  ].join('\n'));
+  once('// NeoFlow QQ v2','// NeoFlow QQ v3');
+  const hint='请用「/接问 专用别名 完整会话ID」登记原题，再按 Q 编号回答。';
+  once("  if (/^答\\s+/.test(text) && s) return run(['answer', s, ...text.replace(/^答\\s+/, '').split(/\\s+/)]);",
+    "  if (/^答(?:\\s|$)/.test(text)) return send(neoLink ? '"+hint+"' : '请在原会话作答。');");
+  once("  if (j.state === 'awaiting_approval') {",
+    "  if (j.state === 'awaiting_approval' && j.approval?.kind === 'question') return send(neoLink ? '"+hint+"' : '请在原会话作答。');\n  if (j.state === 'awaiting_approval') {");
+  once("${a.kind === 'question' ? '，或「答 选项」' : ''}",'');
+  once('有提问，请回复「答 你的答案」',"有提问。${neoLink ? '"+hint+"' : '请在原会话作答。'}");
+  return source;
+}
+
 export function install(path, executable, dry = false) {
   const dir = realpathSync(path), exe = realpathSync(executable);
   const original = join(dir, 'bridge.mjs'), sub = join(dir,'neoflow'), cfg = join(sub,'link.json');
@@ -109,14 +133,21 @@ export function install(path, executable, dry = false) {
   const current = get(original);
   const before = existsSync(saved) ? get(saved) : current;
   const v1 = inject(before);
-  const after = isolateLegacy(v1);
-  if (current !== before && current !== v1 && current !== after) throw Error('原桥已被修改，保留用户改动');
+  const v2 = isolateLegacy(v1);
+  const after = migrateLegacy(v2);
+  if (current !== before && current !== v1 && current !== v2 && current !== after) throw Error('原桥已被修改，保留用户改动');
   const check = spawnSync(process.execPath,['--input-type=module','--check'],{input:after,windowsHide:true});
   if (check.status !== 0) throw Error('接线语法检查失败');
+  const scripts = ['bridge.mjs','link.mjs','claude.mjs','ccdt-guard.mjs','legacy.mjs','notify.ps1'];
+  const updates = scripts.map(name=>{
+    const to = join(sub,name);
+    safe(to);
+    return [to,get(join(here,name))];
+  });
   if (dry) return;
   mkdirSync(sub,{recursive:true});
   if (!existsSync(saved)) writeFileSync(saved,before,{flag:'wx',mode:0o600});
-  for (const script of ['bridge.mjs','link.mjs','claude.mjs','legacy.mjs']) put(join(sub,script),get(join(here,script)));
+  for (const [to,content] of updates) put(to,content);
   if (!existsSync(cfg)) writeFileSync(cfg,JSON.stringify(config,null,2),{flag:'wx',mode:0o600});
   if (current !== after) put(original,after);
 }

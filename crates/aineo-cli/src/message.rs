@@ -45,6 +45,15 @@ impl Target {
 pub enum Message {
     /// 查看消息与会话，仅供本机主人使用
     Overview,
+    /// 脚本通知，不占用会话。从标准输入读取正文，同一来源重试时保持 key 不变
+    Notify {
+        /// 脚本名，最多 64 个字符
+        #[arg(long)]
+        source: String,
+        /// 同一来源下唯一的任务编号
+        #[arg(long)]
+        key: String,
+    },
     /// 登记受信任的本地会话
     Bind {
         #[command(flatten)]
@@ -95,6 +104,10 @@ fn input() -> Result<String, Box<dyn std::error::Error>> {
 pub fn run(home: Home, action: Message) -> Result<(), Box<dyn std::error::Error>> {
     let result = match action {
         Message::Overview => messages::dispatch(&home, json!({"op":"overview"}))?,
+        Message::Notify { source, key } => messages::dispatch(
+            &home,
+            json!({"op":"script_notify","source":source,"key":key,"text":input()?}),
+        )?,
         Message::Rpc => {
             let request = serde_json::from_str(&input()?).map_err(|_| "请输入有效的消息 JSON")?;
             messages::dispatch(&home, request)?

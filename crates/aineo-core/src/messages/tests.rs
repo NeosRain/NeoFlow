@@ -585,3 +585,179 @@ fn 接问已领取但解绑未完成时不能被新消息淘汰() {
     assert_eq!(view["messages"][511]["id"], "Q1");
     assert_eq!(view["messages"][511]["status"], "received");
 }
+
+fn script(source: &str, key: &str, text: &str) -> Value {
+    json!({"op":"script_notify","source":source,"key":key,"text":text})
+}
+
+#[test]
+fn 脚本通知与同名会话隔离且重启后可重试结算() {
+    // 场景：无绑定脚本与同名会话发通知，脚本不占会话，失败重试后仍按原编号查询回执。
+    let (_dir, home) = new_home();
+    let request = script("输入法", "task-1", "生成完毕");
+    assert_eq!(send(&home, request.clone()), json!({"id":"N1"}));
+    let view = send(&home, json!({"op":"overview"}));
+    assert_eq!(view["bindings"], json!([]));
+    assert_eq!(view["messages"][0]["alias"], "脚本/输入法");
+    assert_eq!(view["messages"][0]["kind"], "notify");
+    bind(&home);
+    assert_eq!(
+        send(
+            &home,
+            json!({"op":"notify","alias":"输入法","session":"codex-a","turn":"run1","key":"task-1","text":"生成完毕"})
+        )["id"],
+        "N2"
+    );
+    assert!(dispatch(&home,json!({"op":"bind","provider":"codex","alias":"脚本/输入法","session":"codex-a","turn":"run1"})).is_err());
+    assert!(
+        dispatch(
+            &home,
+            json!({"op":"direct","alias":"脚本/输入法","text":"不能发送"})
+        )
+        .is_err()
+    );
+    assert!(
+        dispatch(
+            &home,
+            json!({"op":"poll","alias":"脚本/输入法","session":"codex-a","turn":"run1"})
+        )
+        .is_err()
+    );
+    assert!(
+        dispatch(
+            &home,
+            json!({"op":"ack","alias":"输入法","session":"codex-a","turn":"run1","id":"N1"})
+        )
+        .is_err()
+    );
+    assert!(dispatch(&home, json!({"op":"answer","id":"N1","text":"无效"})).is_err());
+    assert_eq!(
+        send(
+            &home,
+            json!({"op":"poll","alias":"输入法","session":"codex-a","turn":"run1"})
+        ),
+        json!({"message":null})
+    );
+    send(
+        &home,
+        json!({"op":"unbind","alias":"输入法","session":"codex-a","turn":"run1"}),
+    );
+    let first = send(&home, json!({"op":"claim"}));
+    assert_eq!(first["message"]["id"], "N1");
+    assert_eq!(first["attempt"], 1);
+    send(
+        &home,
+        json!({"op":"settle","id":"N1","attempt":1,"delivery":"failed"}),
+    );
+    let home = Home::new(home.root);
+    assert_eq!(send(&home, request.clone())["id"], "N1");
+    assert_eq!(send(&home, json!({"op":"claim"})), json!({"message":null}));
+    send(&home, json!({"op":"retry","id":"N1"}));
+    let again = send(&home, json!({"op":"claim"}));
+    assert_eq!(again["message"]["id"], "N1");
+    assert_eq!(again["attempt"], 2);
+    assert!(
+        dispatch(
+            &home,
+            json!({"op":"settle","id":"N1","delivery":"failed","attempt":1})
+        )
+        .is_err()
+    );
+    send(
+        &home,
+        json!({"op":"settle","id":"N1","delivery":"sent","attempt":2}),
+    );
+    let view = send(&home, json!({"op":"overview"}));
+    assert_eq!(view["messages"][1]["status"], "received");
+    assert_eq!(view["messages"][1]["delivery"], "sent");
+    assert_eq!(send(&home, request)["id"], "N1");
+    assert_eq!(send(&home, json!({"op":"claim"})), json!({"message":null}));
+}
+
+#[test]
+fn 多脚本并发写入同源同号只产生一条且正文冲突拒绝() {
+    // 场景：各脚本同时发两条通知并重复写入，来源独立，同号同源不能修改正文。
+    let (_dir, home) = new_home();
+    let receipts = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..48)
+            .map(|i| {
+                let home = &home;
+                s.spawn(move || {
+                    dispatch(
+                        home,
+                        script(
+                            &format!("任务{}", i % 8),
+                            &format!("批次{}", i / 8 % 2),
+                            "完成",
+                        ),
+                    )
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join().unwrap().unwrap()["id"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+    });
+    assert_eq!(receipts.len(), 16);
+    assert!(dispatch(&home, script("任务0", "批次0", "失败")).is_err());
+    let view = send(&home, json!({"op":"overview"}));
+    assert_eq!(view["messages"].as_array().unwrap().len(), 16);
+    assert_eq!(view["bindings"], json!([]));
+    for _ in 0..16 {
+        let msg = send(&home, json!({"op":"claim"}));
+        assert_eq!(msg["message"]["text"], "完成");
+    }
+    assert_eq!(send(&home, json!({"op":"claim"})), json!({"message":null}));
+}
+
+#[test]
+fn 脚本通知校验来源和负载且不能变成待领取消息() {
+    // 场景：拒绝非法名称、空正文及超长内容，存档损坏的脚本记录不得作为待领取消息发送。
+    let (_dir, home) = new_home();
+    for name in ["", "伪装/会话", "换\n行", "@代发", "x\\y", "x y"] {
+        assert!(dispatch(&home, script(name, "1", "完成")).is_err());
+    }
+    assert!(dispatch(&home, script("工具", "", "完成")).is_err());
+    assert!(dispatch(&home, script("工具", "1", " ")).is_err());
+    assert!(dispatch(&home, script("工具", "1", &"长".repeat(2001))).is_err());
+    assert_eq!(send(&home, script("工具", "1", "完成"))["id"], "N1");
+    let db = home.root.join("messages.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&db).unwrap()).unwrap();
+    old["records"][0]["message"]["status"] = json!("queued");
+    std::fs::write(db, serde_json::to_vec(&old).unwrap()).unwrap();
+    assert!(dispatch(&home, json!({"op":"overview"})).is_err());
+}
+
+#[test]
+fn 会话绑定满额时脚本仍可通知但消息满额不覆盖未决记录() {
+    // 场景：已有 64 个绑定仍可提交脚本通知，512 条消息均待发送时须拒绝继续写入。
+    let (_dir, home) = new_home();
+    for n in 0..64 {
+        send(
+            &home,
+            json!({"op":"bind","provider":"codex","alias":format!("会话{n}"),"session":format!("s{n}"),"turn":"t1"}),
+        );
+    }
+    assert_eq!(send(&home, script("工具", "1", "完成"))["id"], "N1");
+    let db = home.root.join("messages.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&db).unwrap()).unwrap();
+    let mut copy = old["records"][0].clone();
+    for i in 2..=512 {
+        copy["message"]["id"] = json!(format!("N{i}"));
+        old["records"].as_array_mut().unwrap().push(copy.clone());
+    }
+    old["last_id"] = json!(512);
+    std::fs::write(&db, serde_json::to_vec(&old).unwrap()).unwrap();
+    assert!(dispatch(&home, script("工具", "extra", "新任务")).is_err());
+    assert_eq!(send(&home, script("工具", "1", "完成"))["id"], "N1");
+    let view = send(&home, json!({"op":"overview"}));
+    assert_eq!(view["bindings"].as_array().unwrap().len(), 64);
+    assert_eq!(view["messages"].as_array().unwrap().len(), 512);
+    assert_eq!(view["messages"][511]["id"], "N1");
+}
