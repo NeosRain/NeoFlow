@@ -1,7 +1,7 @@
 import type { Takeover } from "./model/settings";
 import { poll } from "./poll";
 import { runState } from "./runState";
-import { useEffect, useRef, useState } from "react";
+import { Activity, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { ThemePreference } from "./model/theme";
 import { getVersion } from "@tauri-apps/api/app";
@@ -408,12 +408,15 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
       </button>;
     })}</nav>
     <main className={page === "library" ? "library" : page === "workbench" ? "workbench-page" : undefined}>
-      {page === "settings" ? <>
+      {/* 保留未发送草稿和原目标。切走时 React 暂停该栏的轮询，不把草稿写入磁盘。 */}
+      <Activity mode={page === "messages" ? "visible" : "hidden"}>
+        <Messages notify={notify}/>
+      </Activity>
+      {page === "messages" ? null : page === "settings" ? <>
         {loadError && <p role="alert">{loadError}</p>}
         <Settings notify={notify} prefs={prefs} setPrefs={setPrefs} report={report}
           checking={checking} check={() => checkUpdates(true)}/>
-      </> : page === "workbench" ? <Workbench notify={notify}/> : page === "messages" ?
-        <Messages notify={notify}/> : page === "hotkeys" ?
+      </> : page === "workbench" ? <Workbench notify={notify}/> : page === "hotkeys" ?
         <Hotkeys apps={apps} restart={app => act(app, "restart")} notify={notify}/> : page === "agent" ?
         <>
         {error && <p role="alert">{error}</p>}

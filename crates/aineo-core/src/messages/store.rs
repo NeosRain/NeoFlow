@@ -27,8 +27,23 @@ fn path(root: &Path, name: &str) -> Result<PathBuf, String> {
 fn load(path: &Path) -> Result<State, String> {
     match fs::read(path) {
         Ok(bytes) => {
-            let state: State = serde_json::from_slice(&bytes)
+            let mut state: State = serde_json::from_slice(&bytes)
                 .map_err(|_| "消息中心记录损坏，请核对备份".to_owned())?;
+            // 旧版本只保留完整目标摘要，无法反推曾经使用过哪些别名。
+            state.retired_unknown |= !state.retired.is_empty() && state.retired_aliases.is_empty();
+            for binding in &mut state.bindings {
+                if binding.bound_ms == 0 {
+                    binding.bound_ms = binding.bound_at.saturating_mul(1000).saturating_add(999);
+                }
+            }
+            // 升级前已发出的记录必须算作一次；超时后的重试不能再接收无编号回执。
+            for e in &mut state.records {
+                if e.attempt == 0
+                    && !matches!(e.message.delivery, Delivery::Pending | Delivery::None)
+                {
+                    e.attempt = 1;
+                }
+            }
             validate(&state)?;
             Ok(state)
         }
@@ -66,7 +81,7 @@ fn validate(state: &State) -> Result<(), String> {
             || !ids.insert(n)
             || entry.reference.as_ref().is_some_and(|r| !refs.insert(r))
             || (m.delivery == Delivery::Sending) != entry.sending_since.is_some()
-            || (matches!(m.status, Status::Pending | Status::Queued)
+            || (matches!(m.status, Status::Pending | Status::Queued | Status::Held)
                 && targets.get(&entry.target) != Some(&&m.alias))
         {
             return Err("消息中心编号、回执或目标冲突，请核对备份".into());
@@ -97,7 +112,8 @@ pub(super) fn execute(home: &Home, request: Request) -> Result<Value, String> {
     lock.lock().map_err(describe)?;
     let db = path(&root, "messages.json")?;
     let mut state = load(&db)?;
-    let now = chrono::Utc::now().timestamp();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let now = now_ms / 1000;
     let mut dirty = false;
     for e in &mut state.records {
         dirty |= e.maintain(now);
@@ -116,7 +132,7 @@ pub(super) fn execute(home: &Home, request: Request) -> Result<Value, String> {
         Request::Overview | Request::Poll { .. } | Request::Resolve { .. }
     );
     let claim = matches!(request, Request::Claim);
-    let result = state.apply(request, now, live)?;
+    let result = state.apply(request, now_ms, live)?;
     if dirty || (!read_only && (!claim || !result["message"].is_null())) {
         let bytes = serde_json::to_vec(&state).map_err(describe)?;
         atomic_write_bytes(&db, &bytes).map_err(describe)?;

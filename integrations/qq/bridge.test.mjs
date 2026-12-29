@@ -253,3 +253,39 @@ test('只由主人接入正在等回答的 Claude 会话', async () => {
   await f.handle(event('/接问 问答 abc','bad'));
   assert.match(f.outputs[1].content,/完整/);
 });
+
+test('同秒重绑不接早发、时间缺失或精度不足的旧留言', async () => {
+  // 场景：新会话在同一秒后半段绑定，原会话消息迟到，不能用本地接收时刻猜目标（issue #026）。
+  const base = Math.floor(Date.now()/1000)*1000 - 5000;
+  const f = fixture();
+  Object.assign(f.bindings[1], {bound_at:base/1000,bound_ms:base+710,rebound:true});
+  await f.handle(event('@桌面 早发', 'a', {timestamp:new Date(base+400).toISOString()}));
+  await f.handle(event('@桌面 未知', 'b'));
+  await f.handle(event('@桌面 同刻', 'c', {timestamp:new Date(base+710).toISOString()}));
+  await f.handle(event('@桌面 整秒', 'd', {timestamp:new Date(base).toISOString().replace('.000Z','Z')}));
+  await f.handle(event('@桌面 清楚', 'e', {timestamp:new Date(base+850).toISOString()}));
+  assert.deepEqual(f.inbox.map(x=>x.text),['清楚']);
+  assert.match(f.outputs[0].content,/绑定/);
+});
+
+test('已解绑的别名不能回落到同名旧项目',async()=>{
+  // 场景：别名已撤销，旧项目同名也不应接手迟到的指示（issue #026）。
+  const retired = createHash('sha256').update('desk').digest('hex');
+  for(const history of [{retired_aliases:[retired]},{retired_unknown:true}]){
+    const f = fixture({legacyProject:()=>true,rpc:async()=>({messages:[],bindings:[],...history})});
+    assert.equal(await f.handle(event('@Desk 不要改','late')),true);
+    assert.match(f.outputs[0].content,/解绑|绑定/);
+    if(!history.retired_unknown)assert.equal(await f.handle(event('@other 继续','other')),false);
+  }
+});
+
+test('平台回执带回本次领取的发送序号',async()=>{
+  // 场景：人工重试后迟到的发送结果应带自身序号供核心拒绝（issue #023）。
+  const results=[];
+  const f=fixture({rpc:async request=>{
+    if(request.op==='claim')return{attempt:2,message:{id:'Q4',kind:'ask',alias:'桌面',text:'确定？'}};
+    results.push(request);
+  }});
+  await f.pump();
+  assert.deepEqual(results,[{op:'settle',id:'Q4',attempt:2,delivery:'sent',ref:'REFIDX_abc=='}]);
+});

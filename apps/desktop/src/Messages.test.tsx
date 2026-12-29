@@ -89,3 +89,33 @@ test("原生接问不展示普通留言输入框", () => {
   expect(html).not.toContain("发送留言");
   expect(html).toContain("仅支持回答原问题");
 });
+
+test("读取失败时旧快照只供参考，不声称桥在线", () => {
+  // 场景：上次在线，本次读取失败，保留问题但连接状态显示未知（issue #025）
+  const html = board(snapshot, "读取失败");
+  expect(html).toContain("QQ 桥状态未知");
+  expect(html).not.toContain("QQ 桥在线");
+  expect(html).not.toContain("QQ 桥离线");
+  expect(html).toContain("要先做语音吗？");
+  expect(html).not.toContain("在 QQ 上引用提问");
+});
+
+test("接问结果待核对时置顶提示，即使记录较旧也不能再次发送", () => {
+  // 场景：原会话投递不明，被新消息挤出首屏历史，仍应显示核对提示（issue #024）
+  const held: Message = { ...question, status: "held", delivery: "unknown", answer: "先语音" };
+  const others: Message[] = Array.from({ length: 15 }, (_, i) =>
+    ({ ...question, id: "M" + i, kind: "direct", status: "queued", delivery: "none" }));
+  const html = board({ ...snapshot, messages: [...others, held] });
+  expect(html).toContain("待核对");
+  expect(html).toContain("CC Desk 原会话");
+  expect(html).toContain("不会自动重发");
+  expect(html).toContain("先语音");
+  expect(html).not.toContain("重发到 QQ");
+  expect(html).not.toContain("回复 Q7");
+});
+
+test("直发请求拒绝 CC Desk 临时目标", () => {
+  // 场景：会话列表切换时即便选中临时接问，普通留言也不能排入该目标（issue #025）
+  const temp = { ...claude, turn: "ccdt-" + "b".repeat(64) };
+  expect(directRequest([temp], bindingKey(temp), "修改稿件")).toBeUndefined();
+});

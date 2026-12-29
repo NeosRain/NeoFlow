@@ -56,6 +56,13 @@ fn steps(root: &Path) -> Vec<Step> {
         program: "cargo",
         args: vec!["test", "--workspace"],
     });
+    if root.join("integrations/qq/bridge.mjs").is_file() {
+        steps.push(Step {
+            name: "QQ 桥隔离联调",
+            program: "node",
+            args: vec!["--test", "integrations/qq/*.test.mjs"],
+        });
+    }
     steps
 }
 
@@ -71,7 +78,16 @@ pub fn run() -> Res {
         let name = step.name;
         println!("== 门禁 · {name}：{} {}", step.program, step.args.join(" "));
         let started = Instant::now();
-        let ok = Command::new(step.program)
+        let mut command = Command::new(step.program);
+        if step.program == "node" {
+            // cargo xtask 和工作区测试使用相同的目标目录和 debug 配置。
+            // 显式传路径，缺少本次构建的 CLI 应当使集成用例失败，不允许跳过。
+            let bin = std::env::current_exe()
+                .map_err(|e| e.to_string())?
+                .with_file_name(format!("neoflow{}", std::env::consts::EXE_SUFFIX));
+            command.env("NEOFLOW_TEST_BIN", bin);
+        }
+        let ok = command
             .args(&step.args)
             .current_dir(&root)
             .status()
@@ -101,5 +117,21 @@ pub fn run() -> Res {
         Ok(())
     } else {
         Err("门禁未通过".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn 消息桥检查在工作区测试构建本机命令之后() {
+        // 场景：复查消息投递时，门禁必须有独立的桥接步骤并使用当次构建的程序。
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap();
+        let rows = super::steps(root);
+        let last = rows.last().unwrap();
+        assert_eq!(last.name, "QQ 桥隔离联调");
+        assert_eq!(last.program, "node");
+        assert_eq!(rows[rows.len() - 2].name, "测试");
     }
 }
