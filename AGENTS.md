@@ -4,7 +4,7 @@ aineo 是一个 AI 软件管理中枢：所有软件统一装在 aineo 的目录
 
 ## 开工
 
-1. 按 [AI 工作流](ai/README.md) 确认本次变更的规格和工作树。
+1. 按 [AI 工作流](ai/README.md) 确认本次变更的规格和工作树。先用 `cargo xtask active` 查看文件占用，按 [项目管理](ai/project.md) 登记、检索和交接。
 2. 先读 [术语表](docs/glossary.md)；做技术取舍前读相关 [ADR](docs/adr/README.md)。用术语表里的代码名定位源码，以源码和测试核对当前行为。
 3. 只读本次活动规格。不要读 `openspec/changes/archive/`，归档供人复盘。`issues/`（含 `closed/`）可以读：测试场景注释里的 issue 编号就是追溯链。
 4. 用词与术语表不一致时，在报告的「待确认术语」提出，不自行改术语表。

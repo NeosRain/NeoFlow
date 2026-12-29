@@ -15,6 +15,9 @@ pub fn run(args: &[String]) -> Res {
     };
     let message = value(args, "-m").ok_or("缺提交说明：-m \"类型(范围): 中文说明\"")?;
     let main = main_root(&repo_root()?)?;
+    let _guard = crate::session::lock(&main, "main-merge")?;
+    let _dispatch = crate::session::lock(&main, &format!("dispatch-{id}"))?;
+    crate::dispatch::ensure_idle(&main, &id)?;
     let wt = main.join("work").join(format!("ch-{id}"));
     if !wt.exists() {
         return Err(format!("没有工作树：{}", wt.display()));
@@ -67,6 +70,13 @@ pub fn run(args: &[String]) -> Res {
             &["commit", "-q", "-m", &format!("docs: 归档 {id}{trailer}")],
         )?;
     }
+    let head = git(&main, &["rev-parse", "HEAD"])?;
+    crate::session::finish(
+        &main,
+        &id,
+        &format!("gate passed, local main {}", head.trim()),
+        true,
+    )?;
     // 合入后工作树即无用：删掉，分支保留（要用再 cargo xtask worktree 重建）
     let path = wt.to_string_lossy().into_owned();
     let _ = sh(&main, "git", &["worktree", "remove", "--force", &path]);

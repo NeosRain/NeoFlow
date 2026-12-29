@@ -2,7 +2,7 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 工作流 | 可用 | `cargo xtask gate/worktree/dispatch/status/land`；`--resume` 可接续中断的会话；DeepSeek 接力、换号续跑暂未接 |
+| 工作流 | 本地可用 | [接手与管理](../ai/project.md) · xtask 登记、占用、召回、工作树、续派、门禁、审查与合入。未接第三方模型转发 |
 | 核心库 | registry、launch、github-install、register-naming、activity 已合入 | M1 完成；#001 已修 |
 | 消息中心 | 单机器人、专用 MCP、原生题号复核、脚本通知、被动长测与故障核对 | [接入说明](messages.md) |
 | 任务中心 | 本机推理、手动交接、脚本上报、语音与回执 | [使用说明](tasks.md) |
