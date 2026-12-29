@@ -33,10 +33,10 @@ neoflow message progress --project 课程
 体验未发布功能请先按下方说明从源码构建。以下命令安装最新公开版。先[查看安装脚本](install.ps1)，确认信任来源后在 PowerShell 运行。
 
 ```powershell
-irm https://raw.githubusercontent.com/NeosRain/aineo/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/NeosRain/NeoFlow/main/install.ps1 | iex
 ```
 
-默认装到 `%LOCALAPPDATA%\Programs\aineo`。升级前先从托盘退出并关闭 MCP 服务，再运行同一命令。详见[指定目录、升级、卸载和权限风险](docs/install.md)。
+新装默认使用 `%LOCALAPPDATA%\Programs\NeoFlow`。检测到旧版默认安装时沿用旧目录。升级前先从托盘退出并关闭 MCP 服务，再运行同一命令。详见[指定目录、升级、卸载和权限风险](docs/install.md)。
 
 ## 兼容旧版
 
@@ -70,12 +70,14 @@ neoflow mcp                           # 作为 MCP Server 运行
 需要 Rust。桌面界面还需要 pnpm，而且要先构建前端，Rust 部分才能编译。最后一行用 PowerShell 7 读取 UTF-8 安装脚本。
 
 ```
-cargo build -p aineo-cli           # 只构建命令行
+cargo build -p neoflow-cli           # 只构建命令行
 pnpm --dir apps/desktop install    # 首次构建桌面界面前运行
-cargo xtask gate                   # 构建前端，再跑格式、clippy 和全部测试
-cargo xtask package                # 打包到 work/dist
+cargo run -q --bin neoflow -- dev gate    # 构建前端，再跑格式、clippy 和全部测试
+cargo run -q --bin neoflow -- dev package # 打包到 work/dist
 pwsh -File .\install.ps1 -Source .\work\dist  # 安装本地构建，先退出旧程序和 MCP 服务
 ```
+
+开发命令已经合入主程序。在项目目录运行新版 `neoflow dev --help` 可查看登记、工作树、测试、派单和合入等命令。详见[开发流程](ai/README.md)。
 
 更多文档见 [docs](docs/README.md)。
 

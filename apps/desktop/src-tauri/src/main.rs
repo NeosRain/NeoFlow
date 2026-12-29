@@ -1,10 +1,11 @@
-//! NeoFlow 桌面界面入口。界面只调用 aineo-core，和 CLI、MCP 走同一套逻辑。
+//! NeoFlow 桌面界面入口。界面只调用 neoflow-core，和 CLI、MCP 走同一套逻辑。
 
 mod api;
 mod connections;
 mod tray;
 
-use aineo_core::{
+use api::SourceLocation;
+use neoflow_core::{
     action, activity, catalog,
     home::Home,
     hotkeys,
@@ -13,7 +14,6 @@ use aineo_core::{
     registry::{self, RegisterOptions},
     self_update, settings, toggle, updates,
 };
-use api::SourceLocation;
 use std::sync::Mutex;
 use std::{env, path::PathBuf};
 use tauri::{Emitter, Manager, State};
@@ -21,12 +21,12 @@ use tauri::{Emitter, Manager, State};
 type PendingLinks = Mutex<Option<Vec<serde_json::Value>>>;
 
 fn incoming(args: impl Iterator<Item = String>) -> Option<serde_json::Value> {
-    args.into_iter()
-        .find(|s| s.starts_with("aineo:"))
-        .map(|s| match aineo_core::link::parse(&s) {
+    args.into_iter().find(|s| s.starts_with("aineo:")).map(|s| {
+        match neoflow_core::link::parse(&s) {
             Ok(link) => serde_json::json!(link),
             Err(_) => serde_json::json!({"kind":"invalid"}),
-        })
+        }
+    })
 }
 
 #[tauri::command]
@@ -35,10 +35,10 @@ async fn message_center(
     request: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     match request["op"].as_str() {
-        Some("overview") => blocking(home, aineo_core::messages::overview).await,
+        Some("overview") => blocking(home, neoflow_core::messages::overview).await,
         Some("bind" | "unbind" | "answer" | "direct" | "retry") => {
             blocking(home, move |home| {
-                aineo_core::messages::dispatch(home, request)
+                neoflow_core::messages::dispatch(home, request)
             })
             .await
         }
@@ -626,7 +626,7 @@ fn open_location(home: State<'_, Home>, id: String, source: bool) -> Result<(), 
             let dir = registry::canonicalize(&path)
                 .map_err(|e| format!("无法访问软件「{id}」的文件夹「{}」：{e}", path.display()))?;
             if !dir.is_dir()
-                || (matches!(app.manifest.source, aineo_core::manifest::Source::Copy)
+                || (matches!(app.manifest.source, neoflow_core::manifest::Source::Copy)
                     && dir != path)
             {
                 return Err(format!(
@@ -691,10 +691,10 @@ pub fn main() {
         .manage(home)
         .setup(move |app| {
             #[cfg(windows)]
-            if let Err(e) = aineo_core::setup::ensure_protocol(&exe) {
+            if let Err(e) = neoflow_core::setup::ensure_protocol(&exe) {
                 eprintln!("登记 aineo 链接失败：{e}");
             }
-            aineo_core::hotkeys::watch(app.state::<Home>().inner().clone());
+            neoflow_core::hotkeys::watch(app.state::<Home>().inner().clone());
             tray::setup(app)
         })
         .on_window_event(window_event)

@@ -1,7 +1,7 @@
 mod hold;
 
 use super::{Home, api, blocking, prefs, registry, toggle::SystemHost};
-use aineo_core::tray::{self, Entry, Item, ItemKind, TrayApp};
+use neoflow_core::tray::{self, Entry, Item, ItemKind, TrayApp};
 use std::{
     collections::HashMap,
     sync::{
@@ -140,7 +140,7 @@ impl CommandHistory {
 }
 
 fn update_count(home: &Home) -> usize {
-    match aineo_core::updates::cached(home) {
+    match neoflow_core::updates::cached(home) {
         Ok(report) => report.apps.len() + usize::from(report.aineo.is_some()),
         Err(e) => {
             eprintln!("读取托盘更新数失败：{e}");
@@ -420,7 +420,7 @@ fn clicked(app: &AppHandle, event: tauri::menu::MenuEvent) {
             if let Some((id, cmd)) = command {
                 let app = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    if let Err(e) = aineo_core::activity::with_actor("托盘".into(), || {
+                    if let Err(e) = neoflow_core::activity::with_actor("托盘".into(), || {
                         execute(&app, &id, cmd)
                     }) {
                         report(&app, e);

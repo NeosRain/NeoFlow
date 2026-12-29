@@ -1,10 +1,10 @@
-# AGENTS.md · aineo 全局规则
+# AGENTS.md · NeoFlow 全局规则
 
-aineo 是一个 AI 软件管理中枢：所有软件统一装在 aineo 的目录里，人（GUI / CLI）和 Agent（MCP）通过同一套核心逻辑安装、启动、更新、登记软件。开源（MIT）。
+NeoFlow 是一个 AI 软件管理中枢：所有软件统一装在 NeoFlow 的目录里，人（GUI / CLI）和 Agent（MCP）通过同一套核心逻辑安装、启动、更新、登记软件。开源（MIT）。
 
 ## 开工
 
-1. 按 [AI 工作流](ai/README.md) 确认本次变更的规格和工作树。先用 `cargo xtask active` 查看文件占用，按 [项目管理](ai/project.md) 登记、检索和交接。
+1. 按 [AI 工作流](ai/README.md) 确认本次变更的规格和工作树。先用 `neoflow dev active` 查看文件占用，按 [项目管理](ai/project.md) 登记、检索和交接。
 2. 先读 [术语表](docs/glossary.md)；做技术取舍前读相关 [ADR](docs/adr/README.md)。用术语表里的代码名定位源码，以源码和测试核对当前行为。
 3. 只读本次活动规格。不要读 `openspec/changes/archive/`，归档供人复盘。`issues/`（含 `closed/`）可以读：测试场景注释里的 issue 编号就是追溯链。
 4. 用词与术语表不一致时，在报告的「待确认术语」提出，不自行改术语表。
@@ -14,18 +14,20 @@ aineo 是一个 AI 软件管理中枢：所有软件统一装在 aineo 的目录
 1. **凭据一律不进 git**：key、token、密码、个人路径不写进源码 / 文档 / 日志 / 提交。仓库是公开的。
 2. **不静默执行远程代码**：从网上下载的东西，在用户（或代表用户的 Agent 明确调用）同意之前不运行；安装脚本先展示再执行。
 3. **下载必须校验**：清单里给了 sha256 就必须校验，不一致即中止并删除半成品。
-4. **只动自己的地盘**：安装、更新、卸载只读写 aineo 根目录内的路径；路径一律规范化后检查不越界（防 `..`、符号链接逃逸）。
+4. **只动自己的地盘**：安装、更新、卸载只读写 NeoFlow 根目录内的路径；路径一律规范化后检查不越界（防 `..`、符号链接逃逸）。
 5. **用户配置不覆盖**：更新软件时 `config/` 原样保留；需要迁移时先备份。
 6. **异常不许静默吞**；批量操作按单个软件降级，不要全有全无。
 
 ## 常见动作的唯一做法
 
+使用新版 CLI 的 `neoflow dev`。未安装或需要测试当前源码时，用 `cargo run -q --bin neoflow -- dev` 加相同参数。
+
 | 动作 | 怎么做 |
 |---|---|
-| 门禁 | `cargo xtask gate`（fmt --check + clippy -D warnings + test），回执在 `work/gates/` |
-| 开工作树 | `cargo xtask worktree <ID>` → `work/ch-<ID>`，分支 `ai/<ID>` |
-| 派 Codex | `cargo xtask dispatch <ID> [--effort high] [--resume]`；进度 `cargo xtask status` |
-| 合入 | `cargo xtask land <ID> -m "<类型(范围): 中文说明>"` |
+| 门禁 | `neoflow dev gate`（fmt --check + clippy -D warnings + test），回执在 `work/gates/` |
+| 开工作树 | `neoflow dev worktree <ID>` → `work/ch-<ID>`，分支 `ai/<ID>` |
+| 派 Codex | `neoflow dev dispatch <ID> [--effort high] [--resume]`；进度 `neoflow dev status` |
+| 合入 | `neoflow dev land <ID> -m "<类型(范围): 中文说明>"` |
 | 加依赖 | 只由主会话在规格提交时加进 `Cargo.toml`（规格里写明用途）；实现方不自己加依赖。优先成熟 crate，禁止手写解析器 / 协议 / 加密 / 压缩 |
 | 改了清单格式 | 同步 `docs/manifest.md` 与示例，并在规格里写明兼容性 |
 | 提交 | 主会话 `git commit` 后自己推送（有远端时） |

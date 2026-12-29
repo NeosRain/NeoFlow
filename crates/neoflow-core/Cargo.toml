@@ -1,0 +1,39 @@
+[package]
+name = "neoflow-core"
+description = "NeoFlow 核心库：软件目录、清单、安装与启动"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+neoflow-handles = { path = "../neoflow-handles" }
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+codepage = "0.1.3"
+dunce = "1.0.5"
+encoding_rs = "0.8.44"
+hex = "0.4.3"
+keyring = { version = "3.6.3", features = ["windows-native"] }
+pinyin = "0.11.0"
+rust-ini = "0.21.3"
+saphyr-parser = "0.4.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha2 = "0.11.3"
+sysinfo = "0.40.5"
+thiserror = "2.0.21"
+toml = "1.2.3"
+toml_edit = "0.25.22"
+ureq = { version = "3.6.0", features = ["json"] }
+which = "8.0.7"
+winsplit = "0.1.0"
+zip = "9.10.0"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tiny_http = "0.12.0"
+
+[target."cfg(windows)".dependencies]
+winreg = "0.56.0"

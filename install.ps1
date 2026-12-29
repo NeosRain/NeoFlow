@@ -1,12 +1,19 @@
 param(
-    [string]$Dir = (Join-Path $env:LOCALAPPDATA 'Programs\aineo'),
-    [string]$Source = 'https://api.github.com/repos/NeosRain/aineo/releases/latest',
+    [string]$Dir,
+    [string]$Source = 'https://api.github.com/repos/NeosRain/NeoFlow/releases/latest',
     [switch]$SkipSetup
 )
 
 # 限制变量作用域，避免 irm | iex 改变调用者的错误处理方式。
 & {
     $ErrorActionPreference = 'Stop'
+    if (-not $Dir) {
+        $Dir = Join-Path $env:LOCALAPPDATA 'Programs\NeoFlow'
+        $previous = Join-Path $env:LOCALAPPDATA 'Programs\aineo'
+        if (!(Test-Path -LiteralPath $Dir) -and (Test-Path -LiteralPath (Join-Path $previous 'aineo.exe') -PathType Leaf)) {
+            $Dir = $previous
+        }
+    }
     $ProgressPreference = 'SilentlyContinue'
     # Windows PowerShell 5.1 默认可能不启用 TLS 1.2，访问 GitHub 会失败。
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
