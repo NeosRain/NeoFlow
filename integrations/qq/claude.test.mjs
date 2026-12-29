@@ -6,10 +6,33 @@ import { join } from 'node:path';
 import { adapter, forward, deliver } from './claude.mjs';
 
 const session = '01234567-1234-4444-8888-abcdef123456';
-const waiting = {session_id:session,state:'awaiting_answer',updated_at:'2026-01-01T00:00:00Z',
+const waiting = {questionStamp:'1'.repeat(64),session_id:session,state:'awaiting_answer',updated_at:'2026-01-01T00:00:00Z',
   approval:{kind:'question',questions:[{question:'选哪个？',options:['深色','浅色']}]}
 };
 const pending = {id:'Q1',kind:'ask',status:'queued',answer:'浅色'};
+test('换成同文同秒的新问题也不能转交', async()=>{
+  // 场景：只有原端题号变化时，旧答复不得提交（issue #028）。
+  const h=mock(), t=await forward(h,'测试',session);
+  h.raw={...waiting,questionStamp:'2'.repeat(64)};
+  await assert.rejects(deliver(h,t));
+  assert.deepEqual(h.sent,[]);
+  await assert.rejects(forward(mock({...waiting,questionStamp:undefined}),'测试',session));
+});
+test('复核后换题，提交时仍必须核对原生题号', async()=>{
+  // 场景：最后一次读取和写入之间切换问题，提交端只能接受带原题约束的请求（issue #028）。
+  const h=mock(), ticket=await forward(h,'测试',session);
+  let currentStamp='2'.repeat(64);
+  h.answer=async(session_id,text,expected)=>{
+    if(expected!==currentStamp) throw Error('原题已失效');
+    h.sent.push(text);
+    return {session_id,answered:true};
+  };
+  await assert.rejects(deliver(h,ticket));
+  assert.deepEqual(h.accepted,[]);
+  currentStamp=waiting.questionStamp;
+  assert.equal(await deliver(h,ticket),true);
+  assert.deepEqual(h.sent,['浅色']);
+});
 function mock(initial = waiting) {
   return {
     raw:initial, sent:[], accepted:[],

@@ -42,7 +42,7 @@ export function link({ dir, api, log, legacyProject }) {
   let timer;
   return {
     ...bridge,
-    drainLegacy: createLegacy(dir,bridge.owner,log),
+    drainLegacy: createLegacy(dir,bridge.owner,log,rpc),
     online() {
       if (timer) return;
       void bridge.pump();

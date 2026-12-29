@@ -5,20 +5,25 @@ import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { writeFileSync, lstatSync } from 'node:fs';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 
 // 原端明确换题或数据不适用时不能重试。查询连接异常可以稍后重新核对。
 class ReviewRequired extends Error {}
 const run = promisify(execFile);
 export function client(ccdt) {
   const dir = dirname(resolve(ccdt));
-  async function command(args) {
+  const guard = fileURLToPath(new URL('./ccdt-guard.mjs',import.meta.url));
+  async function command(action,session,text,expected) {
     try {
-      const r = await run(join(dir,'node.exe'),[join(dir,'ccdt.mjs'),...args],
+      const job = run(join(dir,'node.exe'),[guard,join(dir,'ccdt.mjs')],
         { windowsHide:true, timeout:30000, maxBuffer:4*1024*1024, encoding:'utf8' });
+      job.child.stdin.on('error',()=>job.child.kill());
+      job.child.stdin.end(JSON.stringify({action,session,text,expected}));
+      const r=await job;
       return JSON.parse(r.stdout);
     } catch (error) {
       // ccdt status 对「正在等待回答」约定使用退出码 2，仍返回完整 JSON。
-      if (args[0] === 'status' && error.code === 2 && !error.killed) {
+      if (action === 'status' && error.code === 2 && !error.killed) {
         const r = JSON.parse(error.stdout);
         if (r.state === 'awaiting_answer' || r.state === 'awaiting_approval') return r;
       }
@@ -26,15 +31,16 @@ export function client(ccdt) {
     }
   }
   return {
-    status:id=>command(['status',id,'--json']),
-    answer:(id,text)=>command(['answer',id,text,'--bg','--output-format','json']),
+    status:id=>command('status',id),
+    answer:(id,text,stamp)=>command('answer',id,text,stamp),
   };
 }
 
 async function read(host,session) {
   if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(session)) throw new ReviewRequired('需要完整的 CC Desk 会话 ID');
   const row = await host.status(session);
-  const {state,approval,updated_at} = row;
+  const {state,approval,updated_at,questionStamp} = row;
+  if (!/^[a-f0-9]{64}$/.test(questionStamp)) throw new ReviewRequired('无法验证原题编号');
   if (row.session_id !== session || state !== 'awaiting_answer' || !updated_at ||
       approval?.kind !== 'question' || approval.questions?.length !== 1) {
     throw new ReviewRequired('仅支持指定会话当前的单个问题，审批和多问题须在原端处理');
@@ -45,8 +51,8 @@ async function read(host,session) {
   const text = item.question + (choices.length ? '\n' + choices.join(' / ') : '') +
     (item.multiSelect ? '\n多选请用英文逗号分隔' : '');
   if (Array.from(text).length > 2000) throw new ReviewRequired('请在 CC Desk 阅读完整问题');
-  const digest = createHash('sha256').update(JSON.stringify([session,updated_at,approval])).digest('hex');
-  return {text,turn:'ccdt-'+digest};
+  const digest = createHash('sha256').update(JSON.stringify([session,updated_at,approval,questionStamp])).digest('hex');
+  return {text,turn:'ccdt-'+digest,questionStamp};
 }
 
 export async function forward(host,alias,session) {
@@ -65,12 +71,12 @@ export async function deliver(host,{route,id}) {
   }
   const answer = message.answer?.trim();
   if (!answer || /^[-/]/.test(answer) || answer.includes('\0')) throw new ReviewRequired('请在原会话输入该答案');
-  const {turn} = await read(host,route.session);
+  const {turn,questionStamp} = await read(host,route.session);
   if (turn !== route.turn) throw new ReviewRequired('Claude 已换问题，请在本机核对');
   const current = (await host.rpc({op:'poll',...route})).message;
   if (current?.id !== id || current.kind !== 'ask' || current.status !== 'queued' ||
       current.answer !== message.answer) throw new ReviewRequired('会话已变更');
-  const receipt = await host.answer(route.session,answer);
+  const receipt = await host.answer(route.session,answer,questionStamp);
   if (receipt?.session_id !== route.session || receipt.answered !== true || receipt.is_error) {
     throw new ReviewRequired('CC Desk 未确认接收，请在原会话核对，不自动重试');
   }
@@ -134,12 +140,12 @@ export function adapter(host, directory, log) {
     let attempted = false;
     const guarded = {
       ...host,
-      async answer(session, text) {
+      async answer(session, text, stamp) {
         if (!ownerValid()) throw Error('主人已变更');
         // 先复核题面和队首，再在最后一个出站边界独占写入。两个进程只能有一方发送。
         writeFileSync(flag, id, {flag:'wx', mode:0o600, flush:true});
         attempted = true;
-        return host.answer(session, text);
+        return host.answer(session, text, stamp);
       },
     };
     try {
