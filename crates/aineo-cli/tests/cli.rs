@@ -184,6 +184,7 @@ use std::{
 
 fn aineo(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_aineo"))
+        .env_remove("NEOFLOW_HOME")
         .env("AINEO_HOME", root)
         .args(args)
         .output()
@@ -404,6 +405,7 @@ fn 前台启动时输入输出照常传递() {
     #[cfg(not(windows))]
     register_demo(root, "sh -c 'read line; echo received-$line; exit 37'");
     let mut child = Command::new(env!("CARGO_BIN_EXE_aineo"))
+        .env_remove("NEOFLOW_HOME")
         .env("AINEO_HOME", root)
         .args(["run", "demo", "--wait"])
         .stdin(Stdio::piped())
@@ -502,6 +504,7 @@ fn 经cmd管道启动也立即返回() {
     let output = capture_launch(|root| {
         Command::new("cmd.exe")
             .current_dir(Path::new(env!("CARGO_BIN_EXE_aineo")).parent().unwrap())
+            .env_remove("NEOFLOW_HOME")
             .env("AINEO_HOME", root)
             .args(["/d", "/c"])
             .raw_arg(r".\aineo.exe run demo | findstr demo")
@@ -663,7 +666,8 @@ fn api命令key只经标准输入() {
     .unwrap();
     let command = |args: &[&str]| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_aineo"));
-        cmd.env("AINEO_HOME", root)
+        cmd.env_remove("NEOFLOW_HOME")
+            .env("AINEO_HOME", root)
             .env("AINEO_SECRETS_FILE", root.join("fake.json"))
             .arg("api")
             .args(args);
@@ -731,6 +735,7 @@ fn 启动只向声明连接的软件注入() {
     let run = |api: &str| {
         fs::write(dir.join("aineo.toml"),format!("id='x'\nname='X'\n[run]\nprogram='cmd.exe'\nargs=['/d','/c','if defined AINEO_TEST_INJECTED exit 42']\ncwd='.'\n[source]\nkind='copy'\n{api}")).unwrap();
         Command::new(env!("CARGO_BIN_EXE_aineo"))
+            .env_remove("NEOFLOW_HOME")
             .env("AINEO_HOME", root)
             .env("AINEO_SECRETS_FILE", &fake)
             .env_remove("AINEO_TEST_INJECTED")
@@ -794,6 +799,7 @@ autostart={schtask='Old'}"#,
             .success()
     );
     let output = Command::new(env!("CARGO_BIN_EXE_aineo"))
+        .env_remove("NEOFLOW_HOME")
         .env("AINEO_HOME", root)
         .env("SystemRoot", root)
         .args(["toggle", "x", "enabled", "off"])
@@ -868,6 +874,7 @@ fn 接管命令要求明确指定开关() {
         vec!["toggle", "x", "boot"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_aineo"))
+            .env_remove("NEOFLOW_HOME")
             .env("AINEO_HOME", tmp.path())
             .env("SystemRoot", tmp.path())
             .args(&args)
@@ -1005,6 +1012,7 @@ sha256=''"#,
     });
     fs::write(root.join("cache/updates.json"), cached.to_string()).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_aineo"))
+        .env_remove("NEOFLOW_HOME")
         .env("AINEO_HOME", root)
         .env("AINEO_GITHUB_API", "http://127.0.0.1:1")
         .env_remove("GITHUB_TOKEN")

@@ -11,12 +11,13 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   Add20Regular, Bot20Regular, CompassNorthwest20Regular,
-  Tag16Regular, Keyboard20Regular, Library20Regular, Search16Regular, Settings20Regular,
+  Tag16Regular, TaskListSquareLtr20Regular, Keyboard20Regular, Library20Regular, Search16Regular, Settings20Regular,
 } from "@fluentui/react-icons";
 import { decide, type Link } from "./model/link";
 import { ProfileImport } from "./Profiles";
 import { Discover } from "./Discover";
 import { ActivityPage } from "./Activity";
+import { Workbench } from "./Workbench";
 import { Hotkeys } from "./Hotkeys";
 import { ApiConnections } from "./ApiConnections";
 import { AddDialog } from "./AddDialog";
@@ -30,7 +31,8 @@ import { resultMessage, updateTarget, type UpdateReport, type UpdateResult } fro
 import { t } from "./i18n";
 import "./style.css";
 
-const pages = { library: Library20Regular, hotkeys: Keyboard20Regular, discover: CompassNorthwest20Regular,
+const pages = { library: Library20Regular, workbench: TaskListSquareLtr20Regular,
+  hotkeys: Keyboard20Regular, discover: CompassNorthwest20Regular,
   agent: Bot20Regular, settings: Settings20Regular };
 type Page = keyof typeof pages;
 type ListView = { apps: AppView[]; errors: { folder: string; reason: string }[] };
@@ -50,7 +52,7 @@ function Titlebar({ notify }: Notice) {
   }
   // Tauri 处理拖动区域的双击最大化，按钮不参与拖动。
   return <header className="titlebar" data-tauri-drag-region="deep">
-    <span className="logo" aria-hidden>ai</span>aineo
+    <span className="logo" aria-hidden>N</span>NeoFlow
     <div className="captions" data-tauri-drag-region="false">
       <button {...iconButtonProps("minimize")} onClick={() => run("minimize")}>&#xE921;</button>
       <button {...iconButtonProps("toggleMaximize")} onClick={() => run("toggleMaximize")}>&#xE922;</button>
@@ -63,7 +65,7 @@ function Settings({ notify, prefs, setPrefs, report, checking, check }: Notice &
   report?: UpdateReport; checking: boolean; check: () => void;
 }) {
   const [updating, setUpdating] = useState(false);
-  async function updateAineo() {
+  async function updateSelf() {
     setUpdating(true);
     try { await invoke("start_self_update"); }
     catch (e) { setUpdating(false); notify(t("selfUpdateFailed") + String(e)); }
@@ -192,12 +194,12 @@ function Settings({ notify, prefs, setPrefs, report, checking, check }: Notice &
           onChange={(_, data) => savePreference({ autoUpdateCheck: data.checked })}/>
       </div>}
       <div className="setting-row">
-        <div className="setting-label">aineo {info[1]}{report?.aineo && <> → {report.aineo.latest}
+        <div className="setting-label">NeoFlow {info[1]}{report?.aineo && <> → {report.aineo.latest}
           <div className="setting-help">{t("selfUpdateHint")}</div></>}
         </div>
         <button disabled={checking || updating} onClick={check}>{t(checking ? "checkingUpdates" : "checkUpdates")}</button>
         {report?.aineo && <button className="primary" disabled={checking || updating}
-          onClick={updateAineo}>{t(updating ? "updating" : "selfUpdate")}</button>}
+          onClick={updateSelf}>{t(updating ? "updating" : "selfUpdate")}</button>}
       </div>
     </section>
     {error ? <p role="alert">{error}</p> : <dl>
@@ -404,12 +406,12 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
         <Glyph/><span>{t(key)}</span>
       </button>;
     })}</nav>
-    <main className={page === "library" ? "library" : undefined}>
+    <main className={page === "library" ? "library" : page === "workbench" ? "workbench-page" : undefined}>
       {page === "settings" ? <>
         {loadError && <p role="alert">{loadError}</p>}
         <Settings notify={notify} prefs={prefs} setPrefs={setPrefs} report={report}
           checking={checking} check={() => checkUpdates(true)}/>
-      </> : page === "hotkeys" ?
+      </> : page === "workbench" ? <Workbench notify={notify}/> : page === "hotkeys" ?
         <Hotkeys apps={apps} restart={app => act(app, "restart")} notify={notify}/> : page === "agent" ?
         <>
         {error && <p role="alert">{error}</p>}

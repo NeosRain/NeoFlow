@@ -14,7 +14,7 @@ impl Report {
             self.should(
                 "category",
                 "没写主分类",
-                "运行 aineo categories 查看名单，在清单顶层填写 category",
+                "运行 neoflow categories 查看名单，在清单顶层填写 category",
             );
         }
         if m.ui.is_none() {

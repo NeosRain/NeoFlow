@@ -19,13 +19,14 @@ fn optional<T>(value: io::Result<T>) -> io::Result<Option<T>> {
     }
 }
 
-fn powershell(script: &str, value: &str) -> Result<String> {
+fn powershell(script: &str, value: &str, shortcut: &str) -> Result<String> {
     let prelude =
         "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)";
     execute(
         utility("WindowsPowerShell/v1.0/powershell.exe")?
             .env_remove("PSModulePath")
             .env("AINEO_VALUE", value)
+            .env("AINEO_SHORTCUT", shortcut)
             .args(["-NoProfile", "-NonInteractive", "-Command"])
             .arg(format!("{prelude}\n{script}")),
     )
@@ -55,6 +56,7 @@ try {
 } finally { if ($key) { $key.Dispose() } }
 "#,
             value,
+            "",
         )
         .map_err(|e| {
             invalid(
@@ -100,12 +102,16 @@ try {
         write().map_err(io_error(Path::new(KEY)))
     }
 
-    fn shortcut(&self) -> Result<Option<String>> {
-        let output = powershell(include_str!("shortcut.ps1"), "")?;
+    fn shortcut(&self, name: &str) -> Result<Option<String>> {
+        let output = powershell(include_str!("shortcut.ps1"), "", name)?;
         Ok((!output.is_empty()).then_some(output))
     }
-    fn set_shortcut(&mut self, target: Option<&str>) -> Result<()> {
-        powershell(include_str!("shortcut.ps1"), target.unwrap_or("delete"))?;
+    fn set_shortcut(&mut self, name: &str, target: Option<&str>) -> Result<()> {
+        powershell(
+            include_str!("shortcut.ps1"),
+            target.unwrap_or("delete"),
+            name,
+        )?;
         Ok(())
     }
 }

@@ -322,8 +322,8 @@ pub(crate) fn latest_tag(repo: &str, dir: &Path) -> Result<String> {
 pub fn update(home: &Home, id: &str) -> Result<UpdateOutcome> {
     let App { dir, mut manifest } = registry::info(home, id)?;
     match manifest.source {
-        Source::Local { .. } => return Err(invalid(&dir, "原地登记的软件不由 aineo 更新")),
-        Source::Copy => return Err(invalid(&dir, "拷贝登记的软件不由 aineo 更新")),
+        Source::Local { .. } => return Err(invalid(&dir, "原地登记的软件不由 NeoFlow 更新")),
+        Source::Copy => return Err(invalid(&dir, "拷贝登记的软件不由 NeoFlow 更新")),
         _ => {}
     }
     staged(&dir, id, |stage| {

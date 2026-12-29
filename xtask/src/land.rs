@@ -8,6 +8,11 @@ const TRAILER: &str = "\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.co
 
 pub fn run(args: &[String]) -> Res {
     let id = change_id(args)?;
+    let trailer = if flag(args, "--no-trailer") {
+        ""
+    } else {
+        TRAILER
+    };
     let message = value(args, "-m").ok_or("缺提交说明：-m \"类型(范围): 中文说明\"")?;
     let main = main_root(&repo_root()?)?;
     let wt = main.join("work").join(format!("ch-{id}"));
@@ -26,7 +31,7 @@ pub fn run(args: &[String]) -> Res {
         sh(
             &wt,
             "git",
-            &["commit", "-q", "-m", &format!("{message}{TRAILER}")],
+            &["commit", "-q", "-m", &format!("{message}{trailer}")],
         )?;
     }
     let main_commit = git(&main, &["rev-parse", "HEAD"])?.trim().to_string();
@@ -45,7 +50,7 @@ pub fn run(args: &[String]) -> Res {
             "-q",
             &branch,
             "-m",
-            &format!("merge: {id}{TRAILER}"),
+            &format!("merge: {id}{trailer}"),
         ],
     )?;
     let spec = main.join("openspec").join("changes").join(&id);
@@ -59,7 +64,7 @@ pub fn run(args: &[String]) -> Res {
         sh(
             &main,
             "git",
-            &["commit", "-q", "-m", &format!("docs: 归档 {id}{TRAILER}")],
+            &["commit", "-q", "-m", &format!("docs: 归档 {id}{trailer}")],
         )?;
     }
     // 合入后工作树即无用：删掉，分支保留（要用再 cargo xtask worktree 重建）

@@ -12,7 +12,9 @@ param(
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $encoding = [Console]::OutputEncoding
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-    $names = 'aineo.exe','aineo-desktop.exe'
+    # 旧更新器校验压缩包中只有两个旧文件名。新旧命令共用校验后的本体。
+    $payload = 'aineo.exe','aineo-desktop.exe'
+    $names = 'neoflow.exe','neoflow-desktop.exe' + $payload
     $nonce = [Guid]::NewGuid().ToString('N')
     $temp = Join-Path ([IO.Path]::GetTempPath()) "aineo-$nonce"
     $staged = @()
@@ -52,22 +54,22 @@ param(
         }
         $expected = ([IO.File]::ReadAllText($sum).Trim() -split '\s+')[0]
         if ($expected -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
-            throw 'aineo 压缩包 SHA256 校验不符'
+            throw 'NeoFlow 压缩包 SHA256 校验不符'
         }
 
         $targets = @($names | ForEach-Object { Join-Path $Dir $_ })
-        foreach ($process in (Get-Process | Where-Object { $_.ProcessName -in 'aineo','aineo-desktop' })) {
-            if ($process.Path -in $targets) { throw '先从托盘退出 aineo 再运行' }
+        foreach ($process in (Get-Process | Where-Object { $_.ProcessName -in 'neoflow','neoflow-desktop','aineo','aineo-desktop' })) {
+            if ($process.Path -in $targets) { throw '先从托盘退出 NeoFlow 再运行' }
         }
 
         # 只提取两个固定名称，压缩包里的路径不参与构造目标路径。
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $archive = [IO.Compression.ZipFile]::OpenRead($zip)
         try {
-            if ($archive.Entries.Count -ne 2) { throw 'aineo 压缩包内容不符' }
-            foreach ($name in $names) {
+            if ($archive.Entries.Count -ne 2) { throw 'NeoFlow 压缩包内容不符' }
+            foreach ($name in $payload) {
                 $entry = $archive.GetEntry($name)
-                if (!$entry -or !$entry.Length) { throw "aineo 压缩包缺少 $name" }
+                if (!$entry -or !$entry.Length) { throw "NeoFlow 压缩包缺少 $name" }
                 [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $temp $name))
             }
         } finally { $archive.Dispose() }
@@ -83,7 +85,8 @@ param(
             $output = [IO.File]::Open($new, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
             $staged += $new
             try {
-                $sourceFile = [IO.File]::OpenRead((Join-Path $temp ([IO.Path]::GetFileName($target))))
+                $entryName = [IO.Path]::GetFileName($target) -replace '^neoflow', 'aineo'
+                $sourceFile = [IO.File]::OpenRead((Join-Path $temp $entryName))
                 try { $sourceFile.CopyTo($output) } finally { $sourceFile.Dispose() }
             } finally { $output.Dispose() }
         }
@@ -99,11 +102,11 @@ param(
         }
         if (!$SkipSetup) {
             & $targets[0] setup
-            if ($LASTEXITCODE -ne 0) { throw "aineo setup 失败：$Dir" }
+            if ($LASTEXITCODE -ne 0) { throw "neoflow setup 失败：$Dir" }
         }
         $success = $true
     } catch {
-        [Console]::Error.WriteLine("安装 aineo 失败「$Dir」$target：$($_.Exception.Message)")
+        [Console]::Error.WriteLine("安装 NeoFlow 失败「$Dir」$target：$($_.Exception.Message)")
         foreach ($target in $targets) {
             try {
                 if ($target -in $changed) { [IO.File]::Delete($target) }
@@ -120,9 +123,9 @@ param(
         }
         try {
             if ([IO.Directory]::Exists($temp)) { [IO.Directory]::Delete($temp, $true) }
-            if ($success) { Write-Output "aineo 已安装到 $Dir" }
+            if ($success) { Write-Output "NeoFlow 已安装到 $Dir" }
         } finally { [Console]::OutputEncoding = $encoding }
     }
     # 不用 exit：经 irm | iex 运行时 exit 会关掉用户的终端窗口。
-    if (!$success) { throw 'aineo 未安装，原有文件保持不变' }
+    if (!$success) { throw 'NeoFlow 未安装，原有文件保持不变' }
 }

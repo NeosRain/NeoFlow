@@ -53,7 +53,7 @@ fn aineo(home: &Home) -> Result<Option<AineoUpdate>> {
     let latest = tag.strip_prefix('v').unwrap_or(&tag);
     let current = crate::version();
     let available = newer(current, &tag)
-        .map_err(|_| invalid(&home.root, format!("aineo 版本号无效：{tag}")))?;
+        .map_err(|_| invalid(&home.root, format!("NeoFlow 版本号无效：{tag}")))?;
     Ok(available.then(|| AineoUpdate {
         current: current.into(),
         latest: latest.into(),
@@ -146,7 +146,7 @@ pub fn check(home: &Home, force: bool) -> Result<Report> {
     report.aineo = match aineo(home) {
         Ok(item) => item,
         Err(e) => {
-            errors.push(format!("aineo：{e}"));
+            errors.push(format!("NeoFlow：{e}"));
             previous.aineo
         }
     };

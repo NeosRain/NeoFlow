@@ -1,4 +1,4 @@
-//! aineo 的 MCP Server（stdio）。工具只调用 aineo-core，和 CLI、GUI 走同一套逻辑。
+//! NeoFlow 的 MCP Server（stdio）。工具只调用 aineo-core，和 CLI、GUI 走同一套逻辑。
 
 use aineo_core::install::{self, InstallOptions, UpdateOutcome};
 use aineo_core::{
@@ -45,7 +45,7 @@ impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("aineo", aineo_core::version()))
-            .with_instructions("管理 aineo 根目录下的软件，支持查询、登记、安装、更新、卸载、启动、停止和查看日志与动态。用 get_settings 查找设置项、开关和操作，用 get_integration_guide 了解接入方法。")
+            .with_instructions("管理 NeoFlow 根目录下的软件，支持查询、登记、安装、更新、卸载、启动、停止和查看日志与动态。用 get_settings 查找设置项、开关和操作，用 get_integration_guide 了解接入方法。")
     }
 }
 
@@ -282,7 +282,7 @@ struct AppConnection {
 #[tool_router]
 impl Server {
     #[tool(
-        description = "检查 GitHub Release 软件和 aineo 的更新，只列出版本变化，不安装",
+        description = "检查 GitHub Release 软件和 NeoFlow 的更新，只列出版本变化，不安装",
         annotations(read_only_hint = true)
     )]
     async fn check_updates(
@@ -586,14 +586,14 @@ impl Server {
         .await
     }
     #[tool(
-        description = "获取 aineo 接入规范、字段表和完整清单示例，开发或适配软件前先阅读",
+        description = "获取 NeoFlow 接入规范、字段表和完整清单示例，开发或适配软件前先阅读",
         annotations(read_only_hint = true)
     )]
     async fn get_integration_guide(&self) -> Result<String, String> {
         Ok(json!(guide::GUIDE).to_string())
     }
     #[tool(
-        description = "读取托盘菜单，包含运行状态和可用的菜单项。adapted 只表示软件从 aineo 启动时是否让出托盘图标",
+        description = "读取托盘菜单，包含运行状态和可用的菜单项。adapted 只表示软件从 NeoFlow 启动时是否让出托盘图标",
         annotations(read_only_hint = true)
     )]
     async fn get_tray_menu(&self) -> Result<String, String> {

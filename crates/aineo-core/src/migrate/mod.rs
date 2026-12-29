@@ -548,7 +548,7 @@ fn teardown_with(
         String::new()
     };
     text.push_str(&format!(
-        "# aineo 还原说明\n\n执行时间（Unix 秒） {}\n",
+        "# NeoFlow 还原说明\n\n执行时间（Unix 秒） {}\n",
         now(&path)?
     ));
     let scan = registry::scan(home);
@@ -597,10 +597,10 @@ fn teardown_with(
         }
     }
     if errors.is_empty() {
-        text.push_str("\n请先备份其他软件及配置，退出后可手动删除 aineo 目录。\n")
+        text.push_str("\n请先备份其他软件及配置，退出后可手动删除 NeoFlow 目录。\n")
     } else {
         text.push_str(&format!(
-            "\n## 未完成，请保留 aineo 目录\n\n{}\n",
+            "\n## 未完成，请保留 NeoFlow 目录\n\n{}\n",
             errors.join("\n\n")
         ))
     }

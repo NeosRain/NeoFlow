@@ -515,3 +515,46 @@ dialog.migration { width: min(500px, 90vw); max-height: 85vh; overflow-y: auto; 
   border-radius: 8px; background: var(--danger-soft);
 }
 .hotkey-conflict-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+
+.workbench { display: grid; gap: 12px; max-width: 1160px; overflow-wrap: anywhere; }
+.task-line { display: flex; align-items: center; gap: 9px; justify-content: space-between; }
+.task-line > :first-child { margin-right: auto; }
+.task-grid, .task-history, .task-inputs { display: grid; gap: 12px; }
+.task-grid { grid-template-columns: minmax(0, 1fr) minmax(265px, 35%); }
+.task-card {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow);
+}
+.task-card progress { width: 100%; height: 7px; }
+.task-card .metadata input { flex: 1; width: 72px; }
+.task-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.task-inputs label { display: grid; gap: 4px; min-width: 0; }
+.task-inputs input, .task-card textarea {
+  min-width: 0; height: 32px; padding: 0 10px; background: var(--input);
+  border: 1px solid var(--line); border-bottom-color: var(--line2); border-radius: 5px;
+}
+.task-card textarea { flex: auto; min-height: 68px; padding: 7px 10px; resize: vertical; }
+.task-card textarea::placeholder { color: var(--fg2); }
+.task-inputs input:focus, .task-card textarea:focus { box-shadow: inset 0 -2px var(--acc); outline: none; }
+.task-filters { flex-wrap: wrap; margin-top: 6px; }
+.task-filters select { max-width: 150px; }
+.task-filters input { width: 150px; }
+.task-history { grid-template-columns: minmax(245px, 36%) minmax(0, 1fr); align-items: start; }
+.task-list { min-width: 0; max-height: max(200px, 100vh - 450px); overflow-y: auto; }
+.task-list .summary { display: grid; gap: 4px; }
+.task-list .fui-Badge, .task-line .fui-Badge { flex: none; }
+.task-content { white-space: pre-wrap; }
+.shell .task-receipt pre { font: inherit; padding: 12px; }
+.shell .task-placeholder { color: var(--fg2); text-align: center; padding: 32px 0; }
+.shell .workbench [role=alert] { margin: 0; }
+.task-import { width: min(530px, 90vw); }
+.task-import input, .shell .task-import pre { margin-block: 12px; max-width: 100%; }
+@media (height < 680px) {
+  .workbench-page { padding-block: 10px; }
+  .workbench { gap: 8px; }
+  .task-filters { margin-top: 0; }
+  .task-card { gap: 5px; padding: 10px; }
+  .task-card textarea { min-height: 52px; }
+  .task-list { max-height: max(160px, 100vh - 400px); }
+  .shell .task-receipt pre { padding: 7px; }
+}

@@ -98,6 +98,14 @@ fn 等待退出后替换() {
     assert_eq!(fs::read_dir(root.join("cache")).unwrap().count(), 0);
     assert_eq!(fs::read_to_string(target).unwrap(), "new");
     assert_eq!(
+        fs::read_to_string(root.join("程序 目录/neoflow.exe")).unwrap(),
+        "new"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("程序 目录/neoflow-desktop.exe")).unwrap(),
+        "new desktop"
+    );
+    assert_eq!(
         fs::read_to_string(root.join("程序 目录/aineo-desktop.exe")).unwrap(),
         "new desktop"
     );

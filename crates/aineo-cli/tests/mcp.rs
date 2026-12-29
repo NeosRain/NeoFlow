@@ -21,6 +21,7 @@ impl Client {
         let tmp = tempfile::tempdir().unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_aineo"))
             .arg("mcp")
+            .env_remove("NEOFLOW_HOME")
             .env("AINEO_HOME", tmp.path())
             .env("AINEO_SECRETS_FILE", tmp.path().join("fake.json"))
             .stdin(Stdio::piped())

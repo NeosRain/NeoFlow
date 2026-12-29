@@ -1,59 +1,78 @@
-# aineo
+# NeoFlow
 
-> AI 软件管理中枢：一个地方装、管、启动你所有的 AI 小软件，人和 Agent 都能用。
+> 在一个窗口管理 AI 软件、提交任务、跟踪脚本进度和查看回执。也可以通过命令行操作。
 
-**状态：早期版本，目前只支持 Windows x64。** 已发布 v0.1.0。配置方案、更新检查、设置搜索、「打开界面」、接入体检已在主线，随下个版本发布。
+**目前支持 Windows x64。** NeoFlow 原名 aineo。公开版 v0.1.0 仍使用旧名称，任务中心和更名在本仓库源码中，尚未发布。
 
-## 能做什么
+## 任务中心
+
+在主窗口选择「任务中心」，选择项目和执行方式后提交任务。可以在命令行提交一次离线演练，再回到主窗口查看进度和回执。
+
+```powershell
+neoflow task submit --target demo --project 示例 "检查工作流程"
+neoflow task list --project 示例
+neoflow task snapshot
+```
+
+[任务中心使用说明](docs/tasks.md) 包含完整示例。`neoflow task --help` 列出脚本上报、手动交接、本机模型和播报等命令。
+
+## 软件管理
 
 - **放进来就能管**：每个软件一个文件夹、一份 `aineo.toml` 清单，有清单就自动出现。已有的软件可以原地登记，不用搬家，也照样能单独双击运行。
-- **直接改设置**：清单里声明了设置项、开关和操作，就能在 aineo 里改软件自己的配置文件，写入前自动备份。
+- **直接改设置**：清单里声明了设置项、开关和操作，就能在 NeoFlow 里改软件自己的配置文件，写入前自动备份。
 - **安装和更新**：从软件目录或作者的 GitHub Release 安装，校验 SHA256。每天检查一次更新，只提醒，不自动装。
 - **桌面界面和托盘**：启动、停止、改设置、看日志。适配过的软件可以共用一个托盘图标。
 - **配置方案**：导出、预览、套用别人分享的配置，随时撤回。
-- **API 连接**：key 存在 Windows 凭据管理器，从 aineo 启动软件时自动提供给它。
+- **API 连接**：key 存在 Windows 凭据管理器，从 NeoFlow 启动软件时自动提供给它。
 - **给 Agent 用**：内置 MCP Server，Agent 可以安装、启动、改设置，每次改动都有记录。
 
 ## 安装
 
-先[查看安装脚本](install.ps1)，确认信任来源后在 PowerShell 运行：
+体验未发布功能请先按下方说明从源码构建。以下命令安装最新公开版。先[查看安装脚本](install.ps1)，确认信任来源后在 PowerShell 运行。
 
 ```powershell
 irm https://raw.githubusercontent.com/NeosRain/aineo/main/install.ps1 | iex
 ```
 
-默认装到 `%LOCALAPPDATA%\Programs\aineo`。从开始菜单打开 aineo，或新开终端运行 `aineo version`。升级前先从托盘退出，再运行同一命令。详见[指定目录、升级、卸载和权限风险](docs/install.md)。
+默认装到 `%LOCALAPPDATA%\Programs\aineo`。升级前先从托盘退出并关闭 MCP 服务，再运行同一命令。详见[指定目录、升级、卸载和权限风险](docs/install.md)。
+
+## 兼容旧版
+
+新版脚本安装后，从开始菜单打开 NeoFlow，或新开终端运行 `neoflow version`。历史脚本使用的 `aineo.exe` 和 `aineo-desktop.exe` 仍然可用。通过旧更新器升级或手动解压新版发行包后，目录里只有这两个旧文件名。请在该目录运行 `.\aineo.exe setup` 补齐新入口。
+
+CLI 和桌面按 `NEOFLOW_HOME`、`AINEO_HOME`、程序所在目录的顺序确定根目录。沿用原目录即可读取软件和配置。清单仍叫 `aineo.toml`，`aineo://` 链接、凭据和历史登记仍然有效。
 
 ## 常用命令
 
 ```powershell
-aineo catalog list                  # 看软件目录
-aineo install BurntSushi/ripgrep    # 从 GitHub Release 安装
-aineo register D:\tools\my-app      # 登记已有的软件
-aineo new 刷题助手                   # 新建自己的软件
-aineo list                          # 列出软件
-aineo settings <ID>                 # 看设置项、开关和操作
-aineo set <ID> <设置项> <值>         # 改设置，自动备份
-aineo run <ID>                      # 启动
-aineo check                         # 检查清单，指出哪里要改
-aineo mcp                           # 作为 MCP Server 运行
+neoflow catalog list                  # 看软件目录
+neoflow install BurntSushi/ripgrep    # 从 GitHub Release 安装
+neoflow register D:\tools\my-app      # 登记已有的软件
+neoflow new 刷题助手                   # 新建自己的软件
+neoflow list                          # 列出软件
+neoflow settings <ID>                 # 看设置项、开关和操作
+neoflow set <ID> <设置项> <值>         # 改设置，自动备份
+neoflow run <ID>                      # 启动
+neoflow check                         # 检查清单，指出哪里要改
+neoflow mcp                           # 作为 MCP Server 运行
 ```
 
-完整列表见 `aineo --help`。
+完整列表见 `neoflow --help`。
 
 ## 让 AI 适配软件
 
-跟 AI 说：「请读 `aineo guide`，给这个软件写清单，列出可改的设置、开关和操作，运行 `aineo check <ID>`，改到没有『必须改』。」规范全文见[接入规范](docs/integration.md)，清单字段见[清单格式](docs/manifest.md)。
+跟 AI 说：「请读 `neoflow guide`，给这个软件写清单，列出可改的设置、开关和操作，运行 `neoflow check <ID>`，改到没有『必须改』。」规范全文见[接入规范](docs/integration.md)，清单字段见[清单格式](docs/manifest.md)。
 
 ## 构建
 
-需要 Rust。桌面界面还需要 pnpm，而且要先构建前端，Rust 部分才能编译。
+需要 Rust。桌面界面还需要 pnpm，而且要先构建前端，Rust 部分才能编译。最后一行用 PowerShell 7 读取 UTF-8 安装脚本。
 
 ```
 cargo build -p aineo-cli           # 只构建命令行
 pnpm --dir apps/desktop install    # 首次构建桌面界面前运行
 cargo xtask gate                   # 构建前端，再跑格式、clippy 和全部测试
 cargo xtask package                # 打包到 work/dist
+pwsh -File .\install.ps1 -Source .\work\dist  # 安装本地构建，先退出旧程序和 MCP 服务
 ```
 
 更多文档见 [docs](docs/README.md)。

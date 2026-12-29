@@ -184,10 +184,10 @@ fn 固定项不参与分组() {
 #[test]
 fn 悬停提示按运行和更新数拼文字() {
     // 场景：运行数和更新数有四种组合，悬停提示只显示非零的部分。
-    assert_eq!(tooltip(0, 0), "aineo");
-    assert_eq!(tooltip(2, 1), "aineo（2 个运行中，1 个更新）");
-    assert_eq!(tooltip(2, 0), "aineo（2 个运行中）");
-    assert_eq!(tooltip(0, 1), "aineo（1 个更新）");
+    assert_eq!(tooltip(0, 0), "NeoFlow");
+    assert_eq!(tooltip(2, 1), "NeoFlow（2 个运行中，1 个更新）");
+    assert_eq!(tooltip(2, 0), "NeoFlow（2 个运行中）");
+    assert_eq!(tooltip(0, 1), "NeoFlow（1 个更新）");
 }
 
 fn flat_items(entries: &[Entry]) -> Vec<&Item> {

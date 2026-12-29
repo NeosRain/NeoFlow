@@ -402,6 +402,39 @@ fn stop_direct(app: &App, host: &dyn Host, in_task: bool) -> Result<()> {
     terminate(host, id, &exe, pid)
 }
 
+/// 任务中心的专用引擎只认自己留下的运行记录。不能回退到匹配外部模型实例。
+pub(crate) fn tracked_engine(app: &App, stop: bool) -> Result<bool> {
+    let logs = app.dir.join("logs");
+    let path = logs.join("run.json");
+    if checked_child(&logs)?.is_none() || !check_file(&path)? {
+        return Ok(false);
+    }
+    let _lock = lock(&logs)?;
+    let RunState::Running { pid, .. } = read_state(&path, &SystemHost)? else {
+        return Ok(false);
+    };
+    let exe = entry_path(app)?;
+    let args: Vec<_> = app
+        .manifest
+        .run
+        .args
+        .iter()
+        .map(std::ffi::OsString::from)
+        .collect();
+    if !SystemHost
+        .processes(&exe)?
+        .iter()
+        .any(|p| p.pid == pid && p.has_exe && p.args.as_ref() == Some(&args))
+    {
+        return Err(invalid(&path, "无法核对任务模型的进程与启动参数"));
+    }
+    if stop {
+        terminate(&SystemHost, &app.manifest.id, &path, pid)?;
+        fs::remove_file(&path).map_err(io_error(&path))?;
+    }
+    Ok(true)
+}
+
 fn terminate(host: &dyn Host, id: &str, exe: &Path, pid: u32) -> Result<()> {
     host.kill_tree(pid).map_err(|error| {
         invalid(
