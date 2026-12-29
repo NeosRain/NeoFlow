@@ -11,11 +11,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn describe(error: impl Display) -> String {
+pub(super) fn describe(error: impl Display) -> String {
     error.to_string()
 }
 
-fn path(root: &Path, name: &str) -> Result<PathBuf, String> {
+pub(super) fn path(root: &Path, name: &str) -> Result<PathBuf, String> {
     let p = root.join(name);
     if checked_child(&p)
         .map_err(describe)?
@@ -112,17 +112,26 @@ fn online(path: &Path, now: i64) -> Result<bool, String> {
     Ok((0..30).contains(&now.saturating_sub(pulse)))
 }
 
-pub(super) fn execute(home: &Home, request: Request) -> Result<Value, String> {
+pub(super) fn root(home: &Home) -> Result<PathBuf, String> {
     fs::create_dir_all(&home.root).map_err(describe)?;
-    let root = dunce::canonicalize(&home.root).map_err(describe)?;
+    dunce::canonicalize(&home.root).map_err(describe)
+}
+
+pub(super) fn locked_root(home: &Home, name: &str) -> Result<(PathBuf, File), String> {
+    let root = root(home)?;
     let lock = File::options()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .open(path(&root, "messages.lock")?)
+        .open(path(&root, name)?)
         .map_err(describe)?;
     lock.lock().map_err(describe)?;
+    Ok((root, lock))
+}
+
+pub(super) fn execute(home: &Home, request: Request) -> Result<Value, String> {
+    let (root, _lock) = locked_root(home, "messages.lock")?;
     let db = path(&root, "messages.json")?;
     let mut state = load(&db)?;
     let now_ms = chrono::Utc::now().timestamp_millis();

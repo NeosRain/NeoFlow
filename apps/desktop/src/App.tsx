@@ -11,13 +11,12 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   Add20Regular, Bot20Regular, ChatMultiple20Regular, CompassNorthwest20Regular,
-  Tag16Regular, TaskListSquareLtr20Regular, Keyboard20Regular, Library20Regular, Search16Regular, Settings20Regular,
+  Tag16Regular, Keyboard20Regular, Library20Regular, Search16Regular, Settings20Regular,
 } from "@fluentui/react-icons";
 import { decide, type Link } from "./model/link";
 import { ProfileImport } from "./Profiles";
 import { Discover } from "./Discover";
 import { ActivityPage } from "./Activity";
-import { Workbench } from "./Workbench";
 import { Messages } from "./Messages";
 import { Hotkeys } from "./Hotkeys";
 import { ApiConnections } from "./ApiConnections";
@@ -32,7 +31,7 @@ import { resultMessage, updateTarget, type UpdateReport, type UpdateResult } fro
 import { t } from "./i18n";
 import "./style.css";
 
-const pages = { library: Library20Regular, workbench: TaskListSquareLtr20Regular,
+const pages = { library: Library20Regular,
   messages: ChatMultiple20Regular, hotkeys: Keyboard20Regular, discover: CompassNorthwest20Regular,
   agent: Bot20Regular, settings: Settings20Regular };
 type Page = keyof typeof pages;
@@ -407,7 +406,7 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
         <Glyph/><span>{t(key)}</span>
       </button>;
     })}</nav>
-    <main className={page === "library" ? "library" : page === "workbench" ? "workbench-page" : undefined}>
+    <main className={page === "library" ? "library" : undefined}>
       {/* 保留未发送草稿和原目标。切走时 React 暂停该栏的轮询，不把草稿写入磁盘。 */}
       <Activity mode={page === "messages" ? "visible" : "hidden"}>
         <Messages notify={notify}/>
@@ -416,7 +415,7 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
         {loadError && <p role="alert">{loadError}</p>}
         <Settings notify={notify} prefs={prefs} setPrefs={setPrefs} report={report}
           checking={checking} check={() => checkUpdates(true)}/>
-      </> : page === "workbench" ? <Workbench notify={notify}/> : page === "hotkeys" ?
+      </> : page === "hotkeys" ?
         <Hotkeys apps={apps} restart={app => act(app, "restart")} notify={notify}/> : page === "agent" ?
         <>
         {error && <p role="alert">{error}</p>}

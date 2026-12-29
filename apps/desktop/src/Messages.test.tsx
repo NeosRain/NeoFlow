@@ -19,11 +19,11 @@ function board(data: Overview, error = "") {
     refresh={() => {}} run={async () => false}/>);
 }
 
-test("消息中心与任务中心同在主窗，未绑定时有接入提示", () => {
+test("主窗只保留消息中心并提示未绑定用户", () => {
   // 场景：初次打开没有绑定、桥不在线，显示接入方式，不能误发到某个默认会话
   const app = renderToStaticMarkup(<App themeError="" setPrefs={() => {}}/>);
   expect(app).toContain("消息中心");
-  expect(app).toContain("任务中心");
+  expect(app).not.toContain("任务中心");
   const html = board({ online: false, bindings: [], messages: [] });
   for (const label of ["QQ 桥离线", "绑定会话", "会话别名", "会话 ID", "轮次标识",
     "neoflow message mcp --alias", "Claude", "Codex", "刷新"]) expect(html).toContain(label);
@@ -118,4 +118,17 @@ test("直发请求拒绝 CC Desk 临时目标", () => {
   // 场景：会话列表切换时即便选中临时接问，普通留言也不能排入该目标（issue #025）
   const temp = { ...claude, turn: "ccdt-" + "b".repeat(64) };
   expect(directRequest([temp], bindingKey(temp), "修改稿件")).toBeUndefined();
+});
+
+test("脚本进度只读且与问答并存", () => {
+  // 场景：消息页同时有待答和本机脚本进度，脚本内容按纯文本展示，终态可下载回执。
+  const row = { id: "1234567890abcdef", project: "课程", job: "课件-1", status: "running" as const,
+    seq: 2, text: "<b>排版</b>", updated: "2026-01-01T10:00:00+08:00" };
+  const html = board({ ...snapshot, progress: [row, { ...row, id: "234567890abcdef1", job: "课件-2", status: "done", text: "完成" }] });
+  for (const label of ["脚本进度", "课程", "课件-1", "进行中", "已完成", "下载回执", "&lt;b&gt;排版&lt;/b&gt;", "回复 Q7"])
+    expect(html).toContain(label);
+  expect(html).not.toContain("<b>排版</b>");
+  expect(html).not.toContain("重发到 QQ");
+  expect(board({ online: false, messages: [], bindings: [], progress: [row] })).toContain("课件-1");
+  expect(board({ ...snapshot, progress_error: "进度文件损坏" })).toContain("进度文件损坏");
 });

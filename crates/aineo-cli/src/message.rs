@@ -41,8 +41,50 @@ impl Target {
     }
 }
 
+#[derive(Args)]
+pub struct Report {
+    #[arg(long)]
+    project: String,
+    #[arg(long)]
+    job: String,
+    #[arg(long)]
+    seq: i64,
+    #[arg(value_parser=["running","done","failed","cancelled"])]
+    status: String,
+    /// 进度文字，传 - 从标准输入读取
+    message: String,
+}
+
+impl Report {
+    fn submit(self, home: &Home) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+        let stage = serde_json::from_value(json!(self.status))?;
+        let text = if self.message == "-" {
+            input()?
+        } else {
+            self.message
+        };
+        Ok(messages::report(
+            home,
+            &self.project,
+            &self.job,
+            self.seq,
+            stage,
+            &text,
+        )?)
+    }
+}
+
 #[derive(Subcommand)]
 pub enum Message {
+    /// 上报本机脚本进度，不发 QQ
+    Report(Report),
+    /// 查看最近 100 条脚本进度，或按编号查询历史
+    Progress {
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        id: Option<String>,
+    },
     /// 查看消息与会话，仅供本机主人使用
     Overview,
     /// 脚本通知，不占用会话。从标准输入读取正文，同一来源重试时保持 key 不变
@@ -103,7 +145,16 @@ fn input() -> Result<String, Box<dyn std::error::Error>> {
 
 pub fn run(home: Home, action: Message) -> Result<(), Box<dyn std::error::Error>> {
     let result = match action {
-        Message::Overview => messages::dispatch(&home, json!({"op":"overview"}))?,
+        Message::Overview => messages::overview(&home)?,
+        Message::Report(event) => event.submit(&home)?,
+        Message::Progress { project, id } => {
+            let rows = messages::progress(&home, project.as_deref(), id.as_deref())?;
+            if id.is_some() {
+                json!(rows.first().ok_or("未找到脚本进度")?)
+            } else {
+                json!(rows)
+            }
+        }
         Message::Notify { source, key } => messages::dispatch(
             &home,
             json!({"op":"script_notify","source":source,"key":key,"text":input()?}),
@@ -130,6 +181,54 @@ pub fn run(home: Home, action: Message) -> Result<(), Box<dyn std::error::Error>
         Message::Mcp(target) => {
             return tokio::runtime::Runtime::new()?.block_on(mailbox::serve(target.channel(home)?));
         }
+    };
+    println!("{result}");
+    Ok(())
+}
+
+#[derive(Subcommand)]
+pub enum Legacy {
+    Report(Report),
+    List {
+        #[arg(long)]
+        project: Option<String>,
+    },
+    Say {
+        text: Option<String>,
+    },
+    StopVoice,
+}
+
+pub fn legacy(home: &Home, action: Legacy) -> Result<(), Box<dyn std::error::Error>> {
+    let result = match action {
+        Legacy::Report(event) => event.submit(home)?,
+        Legacy::List { project } => {
+            let rows = messages::progress(home, project.as_deref(), None)?;
+            json!(
+                rows.into_iter()
+                    .map(|row| {
+                        let status = if row.status == messages::Stage::Running {
+                            json!("reported")
+                        } else {
+                            json!(row.status)
+                        };
+                        json!({
+                            "id":row.id, "project":row.project, "target":"script", "prompt":row.job,
+                            "status":status, "result":row.text, "updated":row.updated, "attempt":1,
+                            "step":format!("脚本报告 · 事件 {}",row.seq), "path":"", "error":""
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            )
+        }
+        Legacy::Say { text } => {
+            let text = match text.as_deref() {
+                Some("-") => input()?,
+                _ => text.unwrap_or_default(),
+            };
+            messages::speak(home, Some(&text))?
+        }
+        Legacy::StopVoice => messages::speak(home, None)?,
     };
     println!("{result}");
     Ok(())

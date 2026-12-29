@@ -4,9 +4,8 @@
 |---|---|---|
 | 工作流 | 本地可用 | [接手与管理](../ai/project.md) · xtask 登记、占用、召回、工作树、续派、门禁、审查与合入。未接第三方模型转发 |
 | 核心库 | registry、launch、github-install、register-naming、activity 已合入 | M1 完成；#001 已修 |
-| 消息中心 | 单机器人、专用 MCP、原生题号复核、脚本通知、被动长测与故障核对 | [接入说明](messages.md) |
-| 任务中心 | 本机推理、手动交接、脚本上报、语音与回执 | [使用说明](tasks.md) |
-| CLI | task / list / info / register / uninstall / run / open / stop / install / update / check / mcp / version | 支持 --json |
+| 消息中心 | 单机器人、专用 MCP、原生题号复核、脚本进度与通知、被动长测与故障核对 | [接入说明](messages.md) |
+| CLI | message / list / info / register / uninstall / run / open / stop / install / update / check / mcp / version | 支持 --json |
 | MCP | `aineo mcp`（stdio），37 个工具，写操作记入 `activity.jsonl`；不经手 key、不开放不可逆操作 | 四批全部合入 |
 | 桌面界面 | 方案 B「列表+常驻详情」、详情页可折叠分组、打开界面、深浅色、自绘标题栏、托盘中枢、API 连接、迁移、分类、Agent 动态、发现页 | 单实例 |
 | 待修 | 无 | #001–#021 已修 |

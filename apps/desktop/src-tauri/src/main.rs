@@ -35,7 +35,8 @@ async fn message_center(
     request: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     match request["op"].as_str() {
-        Some("overview" | "bind" | "unbind" | "answer" | "direct" | "retry") => {
+        Some("overview") => blocking(home, aineo_core::messages::overview).await,
+        Some("bind" | "unbind" | "answer" | "direct" | "retry") => {
             blocking(home, move |home| {
                 aineo_core::messages::dispatch(home, request)
             })
@@ -43,14 +44,6 @@ async fn message_center(
         }
         _ => Err("桌面端无法执行该消息操作".into()),
     }
-}
-
-#[tauri::command]
-async fn workbench(
-    home: State<'_, Home>,
-    body: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    blocking(home, move |home| aineo_core::runtime::execute(home, body)).await
 }
 
 // 前端先订阅 link 再取走队列，之后的链接才走事件。
@@ -707,7 +700,6 @@ pub fn main() {
         .on_window_event(window_event)
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            workbench,
             message_center,
             profile_export,
             profile_last,

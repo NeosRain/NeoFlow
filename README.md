@@ -1,24 +1,22 @@
 # NeoFlow
 
-> 在一个窗口管理 AI 软件、提交任务、跟踪脚本进度和查看回执。也可以通过命令行操作。
+> 在一个窗口管理 AI 软件、处理会话消息和跟踪脚本进度。也可以通过命令行操作。
 
-**目前支持 Windows x64。** NeoFlow 原名 aineo。公开版 v0.1.0 仍使用旧名称，任务中心和更名在本仓库源码中，尚未发布。
+**目前支持 Windows x64。** NeoFlow 原名 aineo。公开版 v0.1.0 仍使用旧名称，消息中心和更名在本仓库源码中，尚未发布。
 
 ## 消息中心
 
 复用已有 QQ 机器人，连接 Claude 与 Codex 的独立会话。按问题编号答复、给指定会话留言，或在桌面处理待答问题。请先按 [接入与使用说明](docs/messages.md) 绑定可信会话。新功能尚未发布到公开安装包。
 
-## 任务中心
-
-在主窗口选择「任务中心」，选择项目和执行方式后提交任务。可以在命令行提交一次离线演练，再回到主窗口查看进度和回执。
+脚本也可以将进度上报到消息中心。进度只保存在本机，无需绑定 QQ 或启动模型。
 
 ```powershell
-neoflow task submit --target demo --project 示例 "检查工作流程"
-neoflow task list --project 示例
-neoflow task snapshot
+neoflow message report --project 课程 --job 课件-1 --seq 1 running "正在排版"
+neoflow message report --project 课程 --job 课件-1 --seq 2 done "课件已生成"
+neoflow message progress --project 课程
 ```
 
-[任务中心使用说明](docs/tasks.md) 包含完整示例。`neoflow task --help` 列出脚本上报、手动交接、本机模型和播报等命令。
+参见[脚本进度与旧命令兼容](docs/messages.md#本机脚本进度)。
 
 ## 软件管理
 

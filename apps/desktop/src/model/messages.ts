@@ -5,7 +5,19 @@ export type Message = {
   status: "pending" | "queued" | "received" | "stale" | "held";
   delivery: "pending" | "sending" | "sent" | "failed" | "unknown" | "none";
 };
-export type Overview = { online: boolean; bindings: Binding[]; messages: Message[] };
+export type Progress = {
+  id: string; project: string; job: string; text: string; seq: number; updated: string;
+  status: "running" | "done" | "failed" | "cancelled";
+};
+export type Overview = {
+  online: boolean; bindings: Binding[]; messages: Message[]; progress?: Progress[]; progress_error?: string;
+};
+
+// 上报文字只作缩进代码块，下载后在 Markdown 阅读器里也不执行其中的标记。
+export function progressReceipt(row: Progress, status: string) {
+  const body = [row.project, row.job, row.updated, status + " · #" + row.seq, "", row.text].join("\n");
+  return "# NeoFlow · " + row.id + "\n\n" + body.replace(/\r\n?/g, "\n").replace(/^/gm, "    ") + "\n";
+}
 export type Change =
   | ({ op: "bind" } & Binding)
   | ({ op: "unbind" } & Omit<Binding, "provider">)
