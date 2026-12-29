@@ -12,6 +12,7 @@ fn register(root: &Path, id: &str, category: &str, program: &str) {
 
 fn check(root: &Path, args: &[&str], code: i32) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_aineo"))
+        .env_remove("NEOFLOW_HOME")
         .env("AINEO_HOME", root)
         .arg("check")
         .args(args)
@@ -41,6 +42,7 @@ fn 只有建议也算通过() {
     assert!(text.contains("必须改  run.program  找不到入口程序「gone-demo.exe」"));
     assert!(text.contains("怎么改："));
     let out = Command::new(env!("CARGO_BIN_EXE_aineo"))
+        .env_remove("NEOFLOW_HOME")
         .env("AINEO_HOME", root)
         .args(["check", "absent"])
         .output()

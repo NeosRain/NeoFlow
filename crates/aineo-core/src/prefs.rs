@@ -66,10 +66,10 @@ pub fn set_tray(
             atomic_write(&path, &original).map_err(|rollback| {
                 invalid(
                     &path,
-                    format!("更新 aineo 自启失败：{e}；恢复偏好失败：{rollback}"),
+                    format!("更新 NeoFlow 自启失败：{e}；恢复偏好失败：{rollback}"),
                 )
             })?;
-            return Err(invalid(&path, format!("更新 aineo 自启失败：{e}")));
+            return Err(invalid(&path, format!("更新 NeoFlow 自启失败：{e}")));
         }
     }
     load(home)

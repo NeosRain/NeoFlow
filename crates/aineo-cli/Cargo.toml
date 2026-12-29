@@ -1,13 +1,22 @@
 [package]
 name = "aineo-cli"
-description = "aineo 命令行"
+description = "NeoFlow 命令行"
+default-run = "neoflow"
+autobins = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+path = "src/main.rs"
+
+[[bin]]
+name = "neoflow"
+path = "src/neoflow.rs"
+
 [[bin]]
 name = "aineo"
-path = "src/main.rs"
+path = "src/aineo.rs"
 
 [dependencies]
 aineo-core = { path = "../aineo-core" }

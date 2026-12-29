@@ -19,6 +19,13 @@ impl Home {
         Self { root: root.into() }
     }
 
+    pub fn from_env(exe: &Path) -> Self {
+        let root = ["NEOFLOW_HOME", "AINEO_HOME"]
+            .into_iter()
+            .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()));
+        Self::new(resolve_home(root.as_deref(), exe))
+    }
+
     pub fn apps_dir(&self) -> PathBuf {
         self.root.join("apps")
     }

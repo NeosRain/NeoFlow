@@ -106,7 +106,8 @@ export function Timeline({ apps, app, source = "all", failed = false, open }: Pr
     {!error && !page?.records.length && <p>{t(page ? "noActivity" : "loading")}</p>}
     {page?.records.map((row, index, rows) => {
       const day = dayLabel(row.time, now);
-      const me = ["界面", "托盘", "命令行", "aineo"].includes(row.actor);
+      const actor = row.actor === "aineo" ? "NeoFlow" : row.actor;
+      const me = ["界面", "托盘", "命令行", "NeoFlow"].includes(actor);
       const id = row.app;
       const name = id && names.get(id);
       return <Fragment key={index}>
@@ -114,7 +115,7 @@ export function Timeline({ apps, app, source = "all", failed = false, open }: Pr
         <div className="activity-row" data-failed={!row.ok}>
           <time>{new Date(row.time * 1000).toLocaleTimeString("zh-CN", { hour12: false })}</time>
           <span className="actor">{me ? <Person16Regular/> : <Bot16Regular/>}
-            {row.actor.replace(/^mcp:/, "")}</span>
+            {actor.replace(/^mcp:/, "")}</span>
           <span>{actionName(row.action)}</span>
           {open && id && name ? <button onClick={() => open(id)}>{name}</button>
             : <span>{name || id || "—"}</span>}

@@ -1,6 +1,7 @@
-//! aineo 命令行入口。
+//! NeoFlow 命令行入口。
 
 mod api;
+mod task;
 use aineo_core::{
     action,
     activity::{self, Source},
@@ -19,7 +20,13 @@ use serde_json::json;
 use std::{env, path::PathBuf, process::ExitCode};
 
 #[derive(Parser)]
-#[command(name = "aineo", version, about = "AI 软件管理中枢")]
+#[command(
+    name = "neoflow",
+    bin_name = "neoflow",
+    display_name = "NeoFlow",
+    version,
+    about = "NeoFlow · AI 软件管理与任务中心"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -81,6 +88,9 @@ enum Catalog {
 
 #[derive(Subcommand)]
 enum Command {
+    /// NeoFlow 任务中心，标准输出为 JSON
+    #[command(subcommand)]
+    Task(task::Task),
     #[cfg(windows)]
     #[command(hide = true)]
     Setup,
@@ -123,7 +133,7 @@ enum Command {
     },
     /// 放回原处并恢复快捷方式、自启和系统登记
     RestoreMigration { id: String },
-    /// 卸载 aineo，必须选择保留或还原
+    /// 卸载 NeoFlow，必须选择保留或还原
     Teardown {
         #[arg(long, required_unless_present = "restore", conflicts_with = "restore")]
         keep: bool,
@@ -214,7 +224,7 @@ enum Command {
     New { name: String },
     /// 显示接入规范
     Guide,
-    /// 查看或修改 aineo 偏好
+    /// 查看或修改 NeoFlow 偏好
     Prefs {
         #[arg(long)]
         backup_keep: Option<usize>,
@@ -245,9 +255,9 @@ enum Command {
     },
     /// 更新从 GitHub 安装的软件
     Update { id: String },
-    /// 在当前命令退出后更新 aineo 自身
+    /// 在当前命令退出后更新 NeoFlow 自身
     SelfUpdate,
-    /// 检查 GitHub Release 软件和 aineo 的更新
+    /// 检查 GitHub Release 软件和 NeoFlow 的更新
     Outdated {
         /// 忽略当天的检查缓存
         #[arg(long)]
@@ -385,7 +395,7 @@ fn run_profile(home: &Home, action: ProfileCommand) -> Result<(), Box<dyn std::e
     Ok(())
 }
 
-fn main() -> ExitCode {
+pub fn main() -> ExitCode {
     if let Err(error) = aineo_handles::stop_inheriting() {
         eprintln!("警告：未能清除所有句柄的继承标记，捕获输出时可能要等到软件退出：{error}");
     }
@@ -394,7 +404,7 @@ fn main() -> ExitCode {
         Err(err) if err.use_stderr() => {
             // clap 的诊断会回显多余的参数。误把 key 传在命令行时不显示原文。
             if env::args_os().skip(1).take(2).eq(["api", "key"]) {
-                eprintln!("用法：aineo api key <id>，key 只能从标准输入读取");
+                eprintln!("用法：neoflow api key <id>，key 只能从标准输入读取");
             } else {
                 eprintln!("命令参数错误：{err}");
             }
@@ -417,15 +427,15 @@ fn main() -> ExitCode {
 fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
     let Some(command) = command else {
         println!(
-            "aineo {} · AI 软件管理中枢（早期开发中）",
+            "NeoFlow {} · AI 软件管理与任务中心（早期开发中）",
             aineo_core::version()
         );
-        println!("用法：aineo version");
-        println!("查看所有命令：aineo --help");
+        println!("用法：neoflow version");
+        println!("查看所有命令：neoflow --help");
         return Ok(());
     };
-    let exe = env::current_exe().map_err(|e| format!("无法确定 aineo 所在路径：{e}"))?;
-    let home = Home::new(resolve_home(env::var_os("AINEO_HOME").as_deref(), &exe));
+    let exe = env::current_exe().map_err(|e| format!("无法确定 NeoFlow 所在路径：{e}"))?;
+    let home = Home::from_env(&exe);
     match command {
         #[cfg(windows)]
         Command::Setup => {
@@ -436,6 +446,7 @@ fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
                 dir.display()
             );
         }
+        Command::Task(action) => task::run(&home, action)?,
         Command::Profile(action) => run_profile(&home, action)?,
         Command::Catalog(action) => match action {
             Catalog::Build { dir } => {
@@ -550,7 +561,7 @@ fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
                 let plan =
                     activity::record_result(&home, &id, "migrate_app", migrate::run(&home, &id))?;
                 println!(
-                    "「{id}」已迁移至「{}」。确认可以删除旧文件夹「{}」后，运行 aineo migrate {id} --remove-old",
+                    "「{id}」已迁移至「{}」。确认可以删除旧文件夹「{}」后，运行 neoflow migrate {id} --remove-old",
                     plan.to.display(),
                     plan.from.display()
                 );
@@ -569,7 +580,7 @@ fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
             if let Some(path) = migrate::teardown(&home, restore)? {
                 println!("还原说明已写入「{}」", path.display());
             } else {
-                println!("已保留所有软件和配置，退出后可删除 aineo 程序，装回同一目录即可读取。");
+                println!("已保留所有软件和配置，退出后可删除 NeoFlow 程序，装回同一目录即可读取。");
             }
         }
         Command::Autostart { id } => toggle::autostart(&home, &id)?,
@@ -831,7 +842,7 @@ fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::SelfUpdate => {
             aineo_core::self_update::start(&home, false)?;
-            println!("aineo 将在后台更新，请在 60 秒内退出同目录的桌面和 MCP 服务。");
+            println!("NeoFlow 将在后台更新，请在 60 秒内退出同目录的桌面和 MCP 服务。");
         }
         Command::Outdated { refresh, json } => {
             let report = aineo_core::updates::check(&home, refresh)?;
@@ -845,7 +856,7 @@ fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
                     println!("{}  {} → {}", app.id, app.from, app.to);
                 }
                 if let Some(item) = report.aineo {
-                    println!("aineo  {} → {}", item.current, item.latest);
+                    println!("NeoFlow  {} → {}", item.current, item.latest);
                 }
                 if let Some(error) = report.error {
                     eprintln!("部分更新检查失败，已保留上次结果：{error}");
@@ -859,7 +870,7 @@ fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
             }
             show_install(&registry::info(&home, &id)?);
         }
-        Command::Version => println!("aineo {}", aineo_core::version()),
+        Command::Version => println!("NeoFlow {}", aineo_core::version()),
         Command::List { json } => {
             let mut scan = registry::scan(&home);
             let mut apps = Vec::new();

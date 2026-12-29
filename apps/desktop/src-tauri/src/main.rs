@@ -1,5 +1,4 @@
-//! aineo 桌面界面入口。界面只调用 aineo-core，和 CLI、MCP 走同一套逻辑。
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! NeoFlow 桌面界面入口。界面只调用 aineo-core，和 CLI、MCP 走同一套逻辑。
 
 mod api;
 mod connections;
@@ -7,7 +6,7 @@ mod tray;
 
 use aineo_core::{
     action, activity, catalog,
-    home::{Home, resolve_home},
+    home::Home,
     hotkeys,
     install::InstallOptions,
     migrate, prefs, profile,
@@ -28,6 +27,14 @@ fn incoming(args: impl Iterator<Item = String>) -> Option<serde_json::Value> {
             Ok(link) => serde_json::json!(link),
             Err(_) => serde_json::json!({"kind":"invalid"}),
         })
+}
+
+#[tauri::command]
+async fn workbench(
+    home: State<'_, Home>,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    blocking(home, move |home| aineo_core::runtime::execute(home, body)).await
 }
 
 // 前端先订阅 link 再取走队列，之后的链接才走事件。
@@ -628,9 +635,9 @@ fn should_show(args: &[String]) -> bool {
     !args.iter().any(|arg| arg == "--tray")
 }
 
-fn main() {
-    let exe = env::current_exe().expect("无法获取 aineo 程序路径");
-    let home = Home::new(resolve_home(env::var_os("AINEO_HOME").as_deref(), &exe));
+pub fn main() {
+    let exe = env::current_exe().expect("无法获取 NeoFlow 程序路径");
+    let home = Home::from_env(&exe);
     let mut args = env::args_os().skip(1);
     if args.next().as_deref() == Some(std::ffi::OsStr::new("elevated")) {
         let Some(file) = args.next() else {
@@ -654,7 +661,7 @@ fn main() {
             if should_show(&args)
                 && let Err(e) = tray::show(app)
             {
-                eprintln!("再次启动 aineo 时唤起主窗口失败：{e}");
+                eprintln!("再次启动 NeoFlow 时唤起主窗口失败：{e}");
             }
             if let Some(link) = incoming(args.into_iter()) {
                 let links = app.state::<PendingLinks>();
@@ -684,6 +691,7 @@ fn main() {
         .on_window_event(window_event)
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            workbench,
             profile_export,
             profile_last,
             profile_list,
@@ -751,7 +759,7 @@ fn main() {
             open_location
         ])
         .run(tauri::generate_context!())
-        .expect("启动 aineo 界面失败");
+        .expect("启动 NeoFlow 界面失败");
 }
 
 #[cfg(test)]

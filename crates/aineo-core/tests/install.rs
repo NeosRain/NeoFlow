@@ -347,7 +347,7 @@ fn 只有安装程序时提示不支持() {
                     )
                     .unwrap_err()
                     .to_string()
-                    .contains("这个软件只提供安装程序，aineo 暂不支持")
+                    .contains("这个软件只提供安装程序，NeoFlow 暂不支持")
                 );
             }
         }
@@ -482,7 +482,7 @@ fn git来源更新拉取新提交() {
 }
 #[test]
 fn 原地登记的软件不能更新() {
-    // 场景：27，原地登记与拷贝登记分别提示不由 aineo 更新
+    // 场景：27，原地登记与拷贝登记分别提示不由 NeoFlow 更新
     let tmp = tempfile::tempdir().unwrap();
     let src = tmp.path().join("demo");
     fs::create_dir(&src).unwrap();
@@ -502,7 +502,7 @@ fn 原地登记的软件不能更新() {
             update(&h, "demo")
                 .unwrap_err()
                 .to_string()
-                .contains(&format!("{kind}登记的软件不由 aineo 更新"))
+                .contains(&format!("{kind}登记的软件不由 NeoFlow 更新"))
         );
         registry::uninstall(&h, "demo", true).unwrap();
     }

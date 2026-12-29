@@ -113,7 +113,7 @@ impl Release {
             return Err(invalid(
                 stage,
                 if installers {
-                    "这个软件只提供安装程序，aineo 暂不支持"
+                    "这个软件只提供安装程序，NeoFlow 暂不支持"
                 } else {
                     "没有可安装的 zip 或 exe 资产"
                 },

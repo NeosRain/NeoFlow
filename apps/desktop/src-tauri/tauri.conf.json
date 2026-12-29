@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "aineo",
+  "productName": "NeoFlow",
   "version": "0.1.0",
   "identifier": "dev.aineo.desktop",
   "build": {
@@ -15,7 +15,7 @@
         "label": "main",
         "visible": false,
         "decorations": false,
-        "title": "aineo",
+        "title": "NeoFlow",
         "width": 1140,
         "height": 720,
         "minWidth": 820,

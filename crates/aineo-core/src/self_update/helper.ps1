@@ -1,12 +1,13 @@
 $ErrorActionPreference = 'Stop'
-$desktop = Join-Path $Dir 'aineo-desktop.exe'
-$targets = @($desktop, (Join-Path $Dir 'aineo.exe'))
+$desktop = Join-Path $Dir 'neoflow-desktop.exe'
+$names = 'neoflow','neoflow-desktop','aineo','aineo-desktop'
+$targets = @($names | ForEach-Object { Join-Path $Dir "$_.exe" })
 $result = @{ok = $false}
 $errors = [IO.StringWriter]::new()
 try {
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    while (Get-Process | Where-Object { $_.ProcessName -in 'aineo','aineo-desktop' -and $_.Path -in $targets }) {
-        if ($timer.Elapsed.TotalSeconds -ge 60) { throw "等待「$Dir」中的 aineo 退出超时，请先退出托盘和 MCP 服务" }
+    while (Get-Process | Where-Object { $_.ProcessName -in $names -and $_.Path -in $targets }) {
+        if ($timer.Elapsed.TotalSeconds -ge 60) { throw "等待「$Dir」中的 NeoFlow 退出超时，请先退出托盘和 MCP 服务" }
         Start-Sleep -Milliseconds 250
     }
 
@@ -19,11 +20,11 @@ try {
         $asset = @($release.assets | Where-Object { $_.name -like 'aineo-*-x86_64-windows.zip' })
         $Source = $asset[0].browser_download_url
         if ($Source -notlike 'https://github.com/NeosRain/aineo/releases/download/*.zip') {
-            throw 'aineo 发布包地址无效'
+            throw 'NeoFlow 发布包地址无效'
         }
     }
     if ($asset.Count -ne 1 -or $asset[0].Name -notmatch '^aineo-v?([0-9]+(?:\.[0-9]+)*)-x86_64-windows\.zip$') {
-        throw '找不到唯一的 aineo Windows 版本'
+        throw '找不到唯一的 NeoFlow Windows 版本'
     }
     $version = $Matches[1]
     # install.ps1 在抛出汇总异常前把校验、回滚等具体原因写到标准错误。
@@ -50,5 +51,10 @@ try {
     [IO.File]::Move($tmp, $path)
 } finally {
     try { [IO.File]::Delete($PSCommandPath) }
-    finally { if ($Relaunch) { Start-Process -FilePath $desktop -WorkingDirectory $Dir } }
+    finally {
+        if ($Relaunch) {
+            if (![IO.File]::Exists($desktop)) { $desktop = Join-Path $Dir 'aineo-desktop.exe' }
+            Start-Process -FilePath $desktop -WorkingDirectory $Dir
+        }
+    }
 }

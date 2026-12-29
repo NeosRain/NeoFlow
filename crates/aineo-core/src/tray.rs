@@ -74,10 +74,10 @@ pub fn update_label(count: usize) -> Option<String> {
 
 pub fn tooltip(running: usize, updates: usize) -> String {
     match (running, updates) {
-        (0, 0) => "aineo".into(),
-        (_, 0) => format!("aineo（{running} 个运行中）"),
-        (0, _) => format!("aineo（{updates} 个更新）"),
-        _ => format!("aineo（{running} 个运行中，{updates} 个更新）"),
+        (0, 0) => "NeoFlow".into(),
+        (_, 0) => format!("NeoFlow（{running} 个运行中）"),
+        (0, _) => format!("NeoFlow（{updates} 个更新）"),
+        _ => format!("NeoFlow（{running} 个运行中，{updates} 个更新）"),
     }
 }
 

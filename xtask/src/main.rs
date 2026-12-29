@@ -16,7 +16,7 @@ const USAGE: &str = "用法：cargo xtask <命令>
   dispatch <ID> [--effort low|medium|high] [--model M] [--resume]
                                 把 openspec 变更派给 Codex，立即返回运行目录
   status [ID]                   看派单进度（status.txt 最后一行）
-  land <ID> -m <说明> [--keep-spec] [--no-push]
+  land <ID> -m <说明> [--keep-spec] [--no-push] [--no-trailer]
                                 合入：提交工作树 → 合 main → 门禁 → 合入 → 归档规格 → 清理 → 推送";
 
 fn main() -> ExitCode {

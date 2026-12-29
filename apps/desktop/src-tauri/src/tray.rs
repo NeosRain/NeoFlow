@@ -22,7 +22,7 @@ pub async fn set_tray_prefs(
     start_with_windows: bool,
 ) -> Result<prefs::Prefs, String> {
     blocking(home, move |h| {
-        let exe = std::env::current_exe().map_err(|e| format!("无法获取 aineo 程序路径：{e}"))?;
+        let exe = std::env::current_exe().map_err(|e| format!("无法获取 NeoFlow 程序路径：{e}"))?;
         prefs::set_tray(h, &SystemHost, &exe, close_to_tray, start_with_windows)
             .map_err(|e| e.to_string())
     })
@@ -46,13 +46,13 @@ pub async fn set_fold(home: State<'_, Home>, id: String, on: bool) -> Result<(),
 pub(super) fn show(app: &AppHandle) -> Result<(), String> {
     let window = app
         .get_webview_window("main")
-        .ok_or("找不到 aineo 主窗口")?;
+        .ok_or("找不到 NeoFlow 主窗口")?;
     window
         .show()
         .and_then(|_| window.unminimize())
         .and_then(|_| sync_webview(app))
         .and_then(|_| window.set_focus())
-        .map_err(|e| format!("打开 aineo 失败：{e}"))
+        .map_err(|e| format!("打开 NeoFlow 失败：{e}"))
 }
 
 /// WebView2 不会自己发现窗口最小化或隐藏，要由这里告诉它，页面的 `document.hidden` 才准。
@@ -248,7 +248,7 @@ fn native_menu(
     if !commands.is_empty() {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
     }
-    for (id, label) in [("open", "打开 aineo"), ("exit", "退出")] {
+    for (id, label) in [("open", "打开 NeoFlow"), ("exit", "退出")] {
         menu.append(&MenuItem::with_id(app, id, label, true, None::<&str>)?)?;
     }
     Ok((menu, commands, tooltip))
@@ -446,7 +446,11 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     });
     let icon = TrayIconBuilder::with_id("aineo")
-        .icon(app.default_window_icon().ok_or("缺少 aineo 图标")?.clone())
+        .icon(
+            app.default_window_icon()
+                .ok_or("缺少 NeoFlow 图标")?
+                .clone(),
+        )
         .menu(&menu)
         .show_menu_on_left_click(false)
         .show_menu_on_right_click(false)

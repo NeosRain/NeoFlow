@@ -70,12 +70,12 @@ Compress-Archive -LiteralPath aineo.exe,aineo-desktop.exe -DestinationPath $zip
             .output()
             .unwrap()
     }
-    fn clean(&self) {
+    fn clean(&self, expected: usize) {
         assert_eq!(
             fs::read_dir(self.tmp.path().join("temp")).unwrap().count(),
             0
         );
-        assert_eq!(fs::read_dir(&self.dir).unwrap().count(), 4);
+        assert_eq!(fs::read_dir(&self.dir).unwrap().count(), expected);
     }
     fn check(&self, name: &str, expected: &str) {
         assert_eq!(fs::read_to_string(self.dir.join(name)).unwrap(), expected);
@@ -93,26 +93,32 @@ fn 新装到指定目录() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains(i.dir.to_str().unwrap()));
+    i.check("neoflow.exe", "cli");
+    i.check("neoflow-desktop.exe", "desktop");
     i.check("aineo.exe", "cli");
     i.check("aineo-desktop.exe", "desktop");
 }
 
 #[test]
 fn 重复运行只换程序() {
-    // 场景：已有软件和偏好，升级只替换两个程序
+    // 场景：已有软件和偏好，升级只替换四个入口，保证新旧版本一致。
     let i = Install::new();
     i.old();
+    fs::write(i.dir.join("neoflow.exe"), "previous cli").unwrap();
+    fs::write(i.dir.join("neoflow-desktop.exe"), "previous desktop").unwrap();
     let out = i.run();
     assert!(
         out.status.success(),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    i.check("neoflow.exe", "cli");
+    i.check("neoflow-desktop.exe", "desktop");
     i.check("aineo.exe", "cli");
     i.check("aineo-desktop.exe", "desktop");
     i.check("apps/data", "data");
     i.check("settings.toml", "prefs");
-    i.clean();
+    i.clean(6);
 }
 
 #[test]
@@ -132,10 +138,10 @@ fn 正在运行时停下() {
     child.kill().unwrap();
     child.wait().unwrap();
     assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("先从托盘退出 aineo 再运行"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("先从托盘退出 NeoFlow 再运行"));
     i.check("aineo.exe", "old");
     assert_eq!(fs::read(exe).unwrap(), fs::read(ping).unwrap());
-    i.clean();
+    i.clean(4);
 }
 
 #[test]
@@ -149,7 +155,7 @@ fn 校验不符不动原安装() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("校验"));
     i.check("aineo.exe", "old");
     i.check("aineo-desktop.exe", "gui");
-    i.clean();
+    i.clean(4);
 }
 
 #[test]
@@ -169,7 +175,7 @@ fn 第二个程序无法替换时保留旧版() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("aineo-desktop.exe"));
     i.check("aineo.exe", "old");
     i.check("aineo-desktop.exe", "gui");
-    i.clean();
+    i.clean(4);
 }
 
 #[test]
@@ -199,4 +205,52 @@ fn 拒绝通过目录联接替换程序() {
         "other"
     );
     assert!(!other.join("aineo-desktop.exe").exists());
+}
+
+#[test]
+fn 新命令正在运行时保留全部入口() {
+    // 场景：启动同目录新 CLI，升级即中止，原有程序与数据仍可使用。
+    let i = Install::new();
+    i.old();
+    let exe = i.dir.join("neoflow.exe");
+    let shell = PathBuf::from(std::env::var_os("ComSpec").unwrap());
+    fs::copy(&shell, &exe).unwrap();
+    let mut child = Command::new(&exe)
+        .args(["/D", "/Q"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let out = i.run();
+    drop(child.stdin.take());
+    child.wait().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("先从托盘退出 NeoFlow 再运行"));
+    i.check("aineo.exe", "old");
+    i.check("aineo-desktop.exe", "gui");
+    assert_eq!(fs::read(exe).unwrap(), fs::read(shell).unwrap());
+    i.clean(5);
+}
+
+#[test]
+fn 最后一个文件占用时回滚全部新旧命令() {
+    // 场景：四个入口都有旧版，最后一个无法替换，先替换的三个全部恢复。
+    use std::os::windows::fs::OpenOptionsExt;
+    let i = Install::new();
+    i.old();
+    fs::write(i.dir.join("neoflow.exe"), "previous cli").unwrap();
+    fs::write(i.dir.join("neoflow-desktop.exe"), "previous desktop").unwrap();
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(i.dir.join("aineo-desktop.exe"))
+        .unwrap();
+    let out = i.run();
+    drop(lock);
+    assert_eq!(out.status.code(), Some(1));
+    i.check("neoflow.exe", "previous cli");
+    i.check("neoflow-desktop.exe", "previous desktop");
+    i.check("aineo.exe", "old");
+    i.check("aineo-desktop.exe", "gui");
+    i.clean(6);
 }

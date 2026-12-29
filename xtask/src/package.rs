@@ -21,6 +21,10 @@ pub fn run(args: &[String]) -> Res {
                     "aineo-cli",
                     "-p",
                     "aineo-desktop",
+                    "--bin",
+                    "neoflow",
+                    "--bin",
+                    "neoflow-desktop",
                     "--features",
                     "tauri/custom-protocol",
                     "--target",
@@ -53,8 +57,28 @@ fn archive(from: &Path, dist: &Path) -> Res {
             r#"
 $ErrorActionPreference='Stop'
 $zip=$env:AINEO_ZIP
-$files='aineo.exe','aineo-desktop.exe' | ForEach-Object { Join-Path $env:AINEO_FROM $_ }
-Compress-Archive -LiteralPath $files -DestinationPath $zip -Force
+# 旧版自我更新助手严格校验两个旧名。归档时映射文件名，避免重复链接和压缩。
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$prefix = 'neoflow'
+if (!(Test-Path -LiteralPath (Join-Path $env:AINEO_FROM 'neoflow.exe')) -and
+    !(Test-Path -LiteralPath (Join-Path $env:AINEO_FROM 'neoflow-desktop.exe'))) {
+    $prefix = 'aineo' # --skip-build 也接受旧构建目录
+}
+$tmp = "$zip.$([Guid]::NewGuid()).tmp"
+try {
+    $archive = [IO.Compression.ZipFile]::Open($tmp, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($suffix in '.exe','-desktop.exe') {
+            $file = Join-Path $env:AINEO_FROM "$prefix$suffix"
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file, "aineo$suffix")
+        }
+    } finally { $archive.Dispose() }
+    if ([IO.File]::Exists($zip)) {
+        [IO.File]::Replace($tmp, $zip, [NullString]::Value)
+    } else {
+        [IO.File]::Move($tmp, $zip)
+    }
+} finally { [IO.File]::Delete($tmp) }
 $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
 $hash + '  ' + [IO.Path]::GetFileName($zip) | Set-Content -Encoding ascii -LiteralPath "$zip.sha256"
 "#,
@@ -74,7 +98,7 @@ mod tests {
 
     #[test]
     fn 打包产出压缩包和校验() {
-        // 场景：构建目录有其他文件，只打包两个 exe，校验行包含实际哈希和文件名
+        // 场景：新版构建目录只有新命令，旧版更新器仍能取到两个旧文件名和正确的校验行
         let tmp = std::env::temp_dir().join(format!(
             "aineo-package-{}-{}",
             std::process::id(),
@@ -84,7 +108,7 @@ mod tests {
                 .as_nanos()
         ));
         fs::create_dir(&tmp).unwrap();
-        for file in ["aineo.exe", "aineo-desktop.exe", "settings.toml"] {
+        for file in ["neoflow.exe", "neoflow-desktop.exe", "settings.toml"] {
             fs::write(tmp.join(file), file).unwrap();
         }
         let dist = tmp.join("dist");
@@ -96,6 +120,12 @@ if ((Get-Content -Raw "$name.sha256").TrimEnd() -cne "$hash  $name") { throw '�
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=[IO.Compression.ZipFile]::OpenRead((Resolve-Path $name))
 try {
+    foreach ($entry in $zip.Entries) {
+        $reader = [IO.StreamReader]::new($entry.Open())
+        try {
+            if ($reader.ReadToEnd() -cne ($entry.FullName -replace '^aineo', 'neoflow')) { throw '内容错误' }
+        } finally { $reader.Dispose() }
+    }
     $names=$zip.Entries.FullName
     [Array]::Sort($names,[StringComparer]::Ordinal)
     $names -join ','
