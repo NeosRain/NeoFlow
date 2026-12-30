@@ -26,8 +26,8 @@ test('侧栏只展示未归档的主会话和显示名', async t => {
   db.close();
   const platform = codex({ home:dir, command:[process.execPath] });
   assert.deepEqual(await platform.list(), [
-    {id:'other',project:'/work/shop',title:null,state:'idle'},
-    {id,project:'/work/shop',title:'修界面',state:'idle'},
+    {id:'other',project:'/work/shop',title:null,state:'unknown'},
+    {id,project:'/work/shop',title:'修界面',state:'unknown'},
   ]);
 });
 
@@ -68,4 +68,29 @@ test('回执错号或子进程失败绝不报成功', async t => {
   }
   writeFileSync(fixture,'process.exitCode=1');
   await assert.rejects(codex({home:dir,command}).send(id,'继续'));
+});
+
+test('只依据最新轮次展示运行状态', async t => {
+  // 场景：旧轮次仍留有进行中标志，最近更新过的会话早已完成，查询应只看最新轮次并能刷新。
+  const dir = sandbox(t);
+  const db = new DatabaseSync(join(dir,'state_5.sqlite'));
+  db.exec("CREATE TABLE threads(id,name,cwd,source,thread_source,archived,attached_thread_parent_id,recency_at_ms,updated_at);");
+  const insert = db.prepare("INSERT INTO threads VALUES(?,?,'/shop','vscode','user',0,null,?,1)");
+  insert.run('finished','刚结束',400);
+  insert.run('live','长任务',100);
+  insert.run('missing','没有轮次',50);
+  db.close();
+  const history = new DatabaseSync(join(dir,'thread_history_1.sqlite'));
+  const platform = codex({home:dir,command:[process.execPath]});
+  const states = async () => (await platform.list()).map(r=>[r.id,r.state]);
+  try {
+    history.exec("CREATE TABLE thread_turns(thread_id,rollout_ordinal,status,completed_at);");
+    const turn = history.prepare("INSERT INTO thread_turns VALUES(?,?,?,?)");
+    turn.run('finished',12,'completed',2);
+    turn.run('finished',10,'inProgress',null);
+    turn.run('live',4,'inProgress',null);
+    assert.deepEqual(await states(),[['finished','idle'],['live','running'],['missing','unknown']]);
+    history.exec("UPDATE thread_turns SET status='interrupted',completed_at=5 WHERE thread_id='live'");
+  } finally { history.close(); }
+  assert.deepEqual(await states(),[['finished','idle'],['live','idle'],['missing','unknown']]);
 });
