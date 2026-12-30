@@ -3,7 +3,25 @@ import { createHash } from 'node:crypto';
 
 const hash = value => createHash('sha256').update(value, 'utf8').digest('hex');
 class OwnerChanged extends Error {}
-const hint = '请引用问题、发送「Q编号 回答」或「@会话 留言」。用 /会话 或 /待答 查看列表。';
+const hint = '请引用问题、发送「Q编号 回答」或「@会话 留言」。用 /会话 或 /待答 查看列表，发「帮助」看教程。';
+const tutorial = [
+  'NeoFlow · 继续电脑上的对话',
+  '',
+  '① 发 /会话，找到 Codex 或 CC Desk 的对话。',
+  '只看 CC Desk 发 /会话 CC Desk',
+  '翻到第二页发 /会话 2',
+  '',
+  '② 把 04 换成你要的编号，先发',
+  '@04',
+  '这一步只看目标，不会启动任务。',
+  '',
+  '③ 核对后发任务，每次都带编号。',
+  '@04 继续上次的工作',
+  '任务会开始或排队，结果在原会话看。',
+  '',
+  '回答问题先发 /待答。假如题号是 Q7，就发',
+  'Q7 先做搜索',
+].join('\n');
 const legacy = /^(?:\/?(?:模型|model|思考|effort|项目|project)\s*\S*|\/?(?:新会话|new|跟随|follow|状态|status|停|stop)|\/?(?:接|resume)\s+[0-9a-f-]{4,})$/i;
 
 function clipped(text, length, suffix = '…') {
@@ -67,6 +85,8 @@ export function createBridge({ rpc, api, owners, ownerDigest, native, sessions, 
   async function route(d, event, timestamp, ref) {
     if (![0, 103].includes(d.message_type ?? 0)) return '消息中心仅支持文字和引用回复。';
     const text = String(d.content ?? '').trim();
+    // 帮助先于引用解析，避免把查教程的请求当成待答问题的答案。
+    if (/^\/?(?:帮助|help)$/i.test(text)) return tutorial;
     const explicit = /^([Qq]\d+)(?:[\s:：]+([\s\S]+))?$/.exec(text);
     const quote = ref || d.message_type === 103 || d.msg_elements?.length || d.message_reference;
     if (quote || explicit || /^[qQ]\d/.test(text)) {
