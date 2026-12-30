@@ -289,3 +289,48 @@ test('平台回执带回本次领取的发送序号',async()=>{
   await f.pump();
   assert.deepEqual(results,[{op:'settle',id:'Q4',attempt:2,delivery:'sent',ref:'REFIDX_abc=='}]);
 });
+
+test('主人发送帮助直接收到一条手机教程', async () => {
+  // 场景：两端和消息服务都不可用，主人应能用一条短回复学会找会话、核对和发送。
+  for (const command of ['帮助', ' /帮助 ', 'help', '/HELP']) {
+    const f = fixture({ rpc: async () => { throw Error('消息服务离线'); } });
+    assert.equal(await f.handle(event(command)), true);
+    const [reply] = f.outputs;
+    assert.deepEqual(f.outputs.map(r => r.msg_id), ['e1']);
+    assert.match(reply.content, /\/会话.*Codex.*CC Desk/s);
+    assert.match(reply.content, /替换|换成/);
+    assert.match(reply.content, /@04.*只看.*@04 继续/s);
+    assert.match(reply.content, /\/待答.*Q7 /s);
+    assert.ok(Array.from(reply.content).length <= 240);
+    assert.deepEqual(f.logs, []);
+  }
+});
+
+test('帮助不会误答也不会截走指定内容', async () => {
+  // 场景：引用待答时单发帮助只看教程，明确写上别名或题号时仍按原意投递。
+  const f = fixture();
+  f.outgoing.push(f.messages[1]);
+  await f.pump();
+  await f.handle(event('帮助','quoted',{ message_type:103, message_scene:{ext:['ref_msg_idx=REFIDX_abc==']} }));
+  assert.match(f.outputs.at(-1).content, /\/会话/);
+  assert.deepEqual(f.inbox, []);
+  await f.handle(event('@桌面 帮助','direct'));
+  await f.handle(event('Q7 帮助','answer'));
+  assert.deepEqual(f.inbox.map(r => [r.op,r.text]), [['direct','帮助'],['answer','帮助']]);
+  f.bindings.length = f.messages.length = 0;
+  assert.equal(await f.handle(event('帮助我检查代码','ordinary')), false);
+  assert.equal(await f.handle(event('帮助','local')), true);
+  assert.match(f.outputs.at(-1).content, /\/会话/);
+});
+
+test('帮助沿用主人核验和事件去重', async () => {
+  // 场景：陌生人、过期事件和重复消息都不能额外触发教程。
+  const f = fixture();
+  await f.handle(event('帮助','stranger',{author:{user_openid:'other'}}));
+  await f.handle(event('帮助','old',{timestamp:'2020-01-01T00:00:00Z'}));
+  await f.handle(event('帮助','valid'));
+  await f.handle(event('帮助','valid'));
+  assert.deepEqual(f.outputs.map(r => r.msg_id), ['valid']);
+  assert.match(f.outputs[0].content, /@04/);
+  assert.deepEqual(f.inbox, []);
+});
