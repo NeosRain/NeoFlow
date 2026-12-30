@@ -5,21 +5,20 @@ const hash = value => createHash('sha256').update(value, 'utf8').digest('hex');
 class OwnerChanged extends Error {}
 const hint = '请引用问题、发送「Q编号 回答」或「@会话 留言」。用 /会话 或 /待答 查看列表，发「帮助」看教程。';
 const tutorial = [
-  'NeoFlow · 继续电脑上的对话',
+  'NeoFlow · 找会话',
+  '运行中　看正在工作的会话',
+  '分类　按项目查找，发 P编号 展开',
+  '分类 CC Desk　只列这边的项目',
+  '待处理　看需要你操作的会话',
+  '/会话　看总览，发 Codex 或 CC Desk 分开看',
+  '/会话 搜索词　按标题或项目查找',
   '',
-  '① 发 /会话，找到 Codex 或 CC Desk 的对话。',
-  '只看 CC Desk 发 /会话 CC Desk',
-  '翻到第二页发 /会话 2',
-  '',
-  '② 把 04 换成你要的编号，先发',
-  '@04',
-  '这一步只看目标，不会启动任务。',
-  '',
-  '③ 核对后发任务，每次都带编号。',
+  '发任务前，把 04 换成你的编号',
+  '@04　只看目标',
   '@04 继续上次的工作',
-  '任务会开始或排队，结果在原会话看。',
+  '每次都带编号，结果在原会话看。',
   '',
-  '回答问题先发 /待答。假如题号是 Q7，就发',
+  '发 /待答 找问题。题号是 Q7 就发',
   'Q7 先做搜索',
 ].join('\n');
 const legacy = /^(?:\/?(?:模型|model|思考|effort|项目|project)\s*\S*|\/?(?:新会话|new|跟随|follow|状态|status|停|stop)|\/?(?:接|resume)\s+[0-9a-f-]{4,})$/i;
@@ -87,6 +86,20 @@ export function createBridge({ rpc, api, owners, ownerDigest, native, sessions, 
     const text = String(d.content ?? '').trim();
     // 帮助先于引用解析，避免把查教程的请求当成待答问题的答案。
     if (/^\/?(?:帮助|help)$/i.test(text)) return tutorial;
+    if (sessions) {
+      const command = text.replace(/^\//,'').replace(/\s+/g,' ')
+        .replace(/^(?:项目分类|会话分类)(?= |$)/,'分类')
+        .replace(/^(?:正在运行|运行中)(?:的?会话)?(?= |$)/,'运行中');
+      const catalog = /^会话(?:\s|$)/.test(command);
+      const shortcut = /^(?:分类|运行中|待处理|状态未知|空闲|codex|cc ?desk|p\d+)(?:\s+\d+)?$/i.test(command);
+      const filtered = /^(?:分类|运行中|待处理|空闲|状态未知) (?:codex|cc ?desk)(?: \d+)?$/i.test(command)
+        || /^(?:运行中|待处理|空闲|状态未知) p\d+(?: \d+)?$/i.test(command);
+      if (catalog || shortcut || filtered) {
+        if (d.attachments?.length) return hint;
+        return sessions.list(catalog ? command.slice(2).trim() : command);
+      }
+      if (/^p\d+\s/i.test(command)) return '项目编号只能查看会话，未发送。请用 @会话编号 内容。';
+    }
     const explicit = /^([Qq]\d+)(?:[\s:：]+([\s\S]+))?$/.exec(text);
     const quote = ref || d.message_type === 103 || d.msg_elements?.length || d.message_reference;
     if (quote || explicit || /^[qQ]\d/.test(text)) {
@@ -103,10 +116,6 @@ export function createBridge({ rpc, api, owners, ownerDigest, native, sessions, 
       return id + ' 已存入 NeoFlow，待领取。';
     }
 
-    if (sessions && /^\/会话(?:\s|$)/.test(text)) {
-      if (d.attachments?.length) return hint;
-      return sessions.list(text.slice(3).trim());
-    }
     if (sessions && /^[@＠][0-9０-９]+(?:\s|$)/u.test(text)) {
       const match = /^@(\d+)(?:\s+([\s\S]+))?$/.exec(text);
       if (!match || d.attachments?.length) return '未发送。请单独发 @编号 内容，只用文字。';

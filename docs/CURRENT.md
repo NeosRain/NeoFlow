@@ -4,7 +4,7 @@
 |---|---|---|
 | 工作流 | 本地可用 | [接手与管理](../ai/project.md) · neoflow dev 登记、占用、召回、工作树、续派、门禁、审查与合入。未接第三方模型转发 |
 | 核心库 | registry、launch、github-install、register-naming、activity 已合入 | M1 完成；#001 已修 |
-| 消息中心 | 单机器人、QQ 内发「帮助」看教程、Codex 与 CC Desk 会话编号直发、专用 MCP、原生题号复核、脚本进度与通知、被动长测与故障核对 | [接入说明](messages.md) |
+| 消息中心 | 单机器人、QQ 内发「帮助」看教程、Codex 与 CC Desk 会话按项目分类、运行中筛选和编号直发、专用 MCP、原生题号复核、脚本进度与通知、被动长测与故障核对 | [接入说明](messages.md) |
 | CLI | dev / message / list / info / register / uninstall / run / open / stop / install / update / check / mcp / version | 支持 --json |
 | MCP | `neoflow mcp`（stdio），37 个工具，写操作记入 `activity.jsonl`；不经手 key、不开放不可逆操作 | 四批全部合入 |
 | 桌面界面 | 方案 B「列表+常驻详情」、详情页可折叠分组、打开界面、深浅色、自绘标题栏、托盘中枢、API 连接、迁移、分类、Agent 动态、发现页 | 单实例 |

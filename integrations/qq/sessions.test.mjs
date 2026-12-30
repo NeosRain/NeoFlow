@@ -183,3 +183,105 @@ test('预览明确提示需先在原端操作的会话', async t => {
   assert.match(await qq('@01'), /发送 @01 内容/);
   assert.deepEqual(delivered, []);
 });
+
+test('大列表首页直接展示运行中并提供项目入口', async t => {
+  // 场景：几十条闲置会话排在长任务前，首页直接露出正在工作的会话，运行中排除审批和空闲。
+  const { qq, data, delivered } = setup(t);
+  data.codex = Array.from({length:9},(_,i) => row(one.slice(0,-1)+i, '旧对话'+i));
+  data.codex.push({...row(two,'构建桌面端'),state:'running'});
+  data.ccdesk = [{...row(one,'后台同步'),state:'background'}, {...row(two,'等确认'),state:'awaiting_approval'}];
+  const home = await qq('/会话');
+  assert.match(home, /Codex 10.*CC Desk 2/s);
+  assert.match(home, /运行中 2/);
+  assert.match(home, /@\d+ .*构建桌面端/);
+  assert.match(home, /@\d+ .*后台同步/);
+  assert.match(home, /分类.*P\d+.*商城/s);
+  assert.doesNotMatch(home,/旧对话/);
+  for(const cmd of ['运行中','/运行中','/会话 运行中']) {
+    const list = await qq(cmd);
+    assert.match(list,/构建桌面端/);
+    assert.match(list,/后台同步/);
+    assert.doesNotMatch(list,/等确认|旧对话/);
+  }
+  assert.match(await qq('待处理'), /等确认.*待审批/);
+  assert.doesNotMatch(await qq('CC Desk'), /构建桌面端/);
+  assert.match(await qq('Codex'), /构建桌面端/);
+  assert.match(await qq('/会话 全部 2'), /旧对话/);
+  assert.deepEqual(delivered, []);
+});
+
+test('项目编号稳定并按完整目录区分', async t => {
+  // 场景：同名目录不同位置要分开，两端指向相同 Windows 路径时合在一项，换序后仍能用原编号。
+  const { qq, data, restart, delivered } = setup(t);
+  data.codex = [
+    {...row(one,'桌面界面'),project:'D:/demo/商城'},
+    {...row(two,'准备发版'),project:'D:/other/商城'},
+  ];
+  data.ccdesk = [{...row(one,'同步接口'),project:'d:\\demo\\商城\\'}];
+  const categories = await qq('分类');
+  const items = categories.split('\n').filter(line=>/^P\d+ .*商城/.test(line));
+  assert.equal(items.length,2);
+  assert.doesNotMatch(categories,/demo|other|桌面界面|同步接口/);
+  const shared = items.find(x=>x.includes('2 条')).split(' ')[0];
+  const first = await qq(shared);
+  assert.match(first,/桌面界面/);
+  assert.match(first,/同步接口/);
+  assert.doesNotMatch(first,/准备发版/);
+  const address = first.match(/(@\d+) .*桌面界面/)[1];
+  data.codex.reverse();
+  restart();
+  const next = await qq('/会话 '+shared);
+  assert.ok(next.includes(address+' '));
+  assert.doesNotMatch(next,/准备发版/);
+  assert.match(await qq(address),/桌面界面/);
+  assert.match(await qq('P9999'),/找不到|没有|失效/);
+  assert.match(await qq(shared+' 帮我工作'),/未发送/);
+  assert.deepEqual(delivered, []);
+});
+
+test('不把未知状态报为空闲或全部停止', async t => {
+  // 场景：一端断线另一端缺少状态时仍能找会话，明确提示不可判断，仍支持原有 Codex 排队。
+  const { qq, data } = setup(t);
+  data.codex = [{...row(one),state:'unknown'}];
+  data.ccdesk = null;
+  const page=await qq('/运行中');
+  assert.match(page,/CC Desk.*未连接/);
+  assert.match(page,/状态未知/);
+  assert.doesNotMatch(page,/全部空闲|没有运行中/);
+  assert.match(await qq('Codex'),/@01 .*状态未知/);
+  assert.match(await qq('@01 继续'),/已排队/);
+  data.codex[0].state='idle';
+  data.ccdesk=[];
+  assert.match(await qq('运行中'),/没有运行中/);
+});
+
+test('状态筛选翻页不会混进其他平台或重复投递', async t => {
+  // 场景：两个平台都有任务，运行中列表能按平台分页，旧项目指令不被分类截走。
+  const { qq, data, delivered } = setup(t);
+  data.codex = Array.from({length:8},(_,i)=>({...row(one.slice(0,-1)+i,'任务'+i),state:'running'}));
+  data.ccdesk[0].state='running';
+  assert.match(await qq('/运行中 Codex'),/下一页 \/运行中 Codex 2/);
+  const page=await qq('/运行中 Codex 2');
+  assert.match(page,/任务7/);
+  assert.doesNotMatch(page,/CC Desk|任务1/);
+  assert.equal(await qq('/项目'),false);
+  assert.deepEqual(delivered,[]);
+});
+
+test('按平台查看分类并翻项目页', async t => {
+  // 场景：只关注 CC Desk 时可直接索引它的项目，项目过多时独立翻页，重复项目编号不代表投递。
+  const { qq, data, delivered } = setup(t);
+  data.ccdesk = Array.from({length:25},(_,i)=>({
+    ...row(two.slice(0,-2)+String(i).padStart(2,'0'),'同步'),
+    project:'/work/插件'+i, state:i===0?'running':'idle',
+  }));
+  const cc = await qq('分类 CC Desk');
+  assert.match(cc, /25 项/);
+  assert.doesNotMatch(cc, /商城/);
+  assert.match(cc, /下一页 \/分类 CC Desk 2/);
+  assert.match(await qq('/分类 CC Desk 2'),/插件24/);
+  assert.match(await qq('项目分类'), /26 项/);
+  assert.match(await qq('正在运行'), /插件0/);
+  assert.doesNotMatch(await qq('运行中 Codex'), /插件0/);
+  assert.deepEqual(delivered,[]);
+});

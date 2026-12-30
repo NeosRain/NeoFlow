@@ -29,6 +29,27 @@ function codexCommand() {
   }
 }
 
+// 最近修改时间会受改标题等操作影响。按平台轮次顺序读最新一条，不读正文。
+// 取不到历史时仍展示目录，但不把会话说成空闲。
+function withTurnStates(home, rows) {
+  let history;
+  try {
+    history = new DatabaseSync(join(home,'thread_history_1.sqlite'),{readOnly:true, timeout:1500});
+    const last = history.prepare('SELECT status,completed_at FROM thread_turns ' +
+      'WHERE thread_id=? ORDER BY rollout_ordinal DESC LIMIT 1');
+    history.exec('BEGIN');
+    return rows.map(row => {
+      const turn = last.get(row.id);
+      let state = 'unknown';
+      if (turn?.status === 'inProgress' && turn.completed_at === null) state = 'running';
+      if (['completed','interrupted','failed'].includes(turn?.status)) state = 'idle';
+      return {...row,state};
+    });
+  } catch {
+    return rows.map(row => ({...row,state:'unknown'}));
+  } finally { history?.close(); }
+}
+
 export function codex({home = process.env.CODEX_HOME || join(homedir(),'.codex'), command = codexCommand()} = {}) {
   return {
     async list() {
@@ -36,10 +57,11 @@ export function codex({home = process.env.CODEX_HOME || join(homedir(),'.codex')
       // 当前桌面版将用户侧栏记录为 vscode，title 可能是完整首条消息，只取 name。
       const db = new DatabaseSync(join(home,'state_5.sqlite'),{ readOnly:true, timeout:1500 });
       try {
-        return db.prepare("SELECT id, cwd AS project, name AS title, 'idle' AS state FROM threads " +
+        const rows = db.prepare("SELECT id, cwd AS project, name AS title FROM threads " +
           "WHERE archived=0 AND source='vscode' AND thread_source IN ('user','chatgpt_handoff') " +
           "AND attached_thread_parent_id IS NULL ORDER BY COALESCE(recency_at_ms,updated_at*1000) DESC,id")
-          .all().map(r => ({...r}));
+          .all();
+        return withTurnStates(home,rows);
       } finally { db.close(); }
     },
     async send(id,text) {
