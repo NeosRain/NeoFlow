@@ -33,7 +33,7 @@ function detail(pending, id, page) {
 }
 
 function listing(command, page, bindings, pending) {
-  const sessions = command === '会话';
+  const sessions = command !== '待答';
   const rows = sessions ? bindings : pending;
   if (!rows.length) return sessions ? '还没有会话。请在 NeoFlow 消息中心绑定。' : '目前没有待答问题。';
   const pages = Math.ceil(rows.length / 6);
@@ -48,7 +48,7 @@ function listing(command, page, bindings, pending) {
 }
 
 // false 仅允许当前主人进入原桥。缺失配置、路由失败和不明引用均不能回退。
-export function createBridge({ rpc, api, owners, ownerDigest, native, legacyProject = () => false, log }) {
+export function createBridge({ rpc, api, owners, ownerDigest, native, sessions, legacyProject = () => false, log }) {
   const seen = new Set();
   let pumping = false;
 
@@ -83,6 +83,21 @@ export function createBridge({ rpc, api, owners, ownerDigest, native, legacyProj
       return id + ' 已存入 NeoFlow，待领取。';
     }
 
+    if (sessions && /^\/会话(?:\s|$)/.test(text)) {
+      if (d.attachments?.length) return hint;
+      return sessions.list(text.slice(3).trim());
+    }
+    if (sessions && /^[@＠][0-9０-９]+(?:\s|$)/u.test(text)) {
+      const match = /^@(\d+)(?:\s+([\s\S]+))?$/.exec(text);
+      if (!match || d.attachments?.length) return '未发送。请单独发 @编号 内容，只用文字。';
+      const [, number, body] = match;
+      const { bindings, retired_aliases = [], retired_unknown } = await rpc({ op:'overview' });
+      if (bindings.some(b => b.alias === number) || legacyProject(number) ||
+          retired_unknown || retired_aliases.includes(hash(number))) {
+        return '编号和旧地址冲突或缺少历史，未发送。请在电脑核对。';
+      }
+      return sessions.direct(number, body, event, () => owner() !== null);
+    }
     if (text.startsWith('/接问')) {
       const parsed = /^\/接问\s+(\S+)\s+([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.exec(text);
       if (!parsed || d.attachments?.length) return '用法 /接问 专用别名 完整的Claude会话ID';
@@ -99,6 +114,8 @@ export function createBridge({ rpc, api, owners, ownerDigest, native, legacyProj
     const pending = messages.filter(m => m.kind === 'ask' && m.status === 'pending');
     const read = /^\/待答\s+(Q\d+)(?:\s+(\d+))?$/i.exec(text);
     if (read) return detail(pending, read[1].toUpperCase(), Number(read[2] ?? 1));
+    const aliases = /^\/绑定(?:\s+(\d+))?$/.exec(text);
+    if (aliases) return listing('绑定', Number(aliases[1] ?? 1), bindings, pending);
     const list = /^\/(会话|待答)(?:\s+(\d+))?$/.exec(text);
     if (list) return listing(list[1], Number(list[2] ?? 1), bindings, pending);
     if (text.startsWith('@')) {
@@ -143,7 +160,7 @@ export function createBridge({ rpc, api, owners, ownerDigest, native, legacyProj
         const ext = d.message_scene?.ext ?? [];
         const idx = index(ext, 'msg_idx');
         const event = hash(JSON.stringify(['c2c', id, idx ? 'index' : 'id', idx ?? d.id]));
-        // 窗口内平台重放不重复回复。重启后业务去重由 NeoFlow 事务负责。
+        // 窗口内平台重放不重复回复。重启后由消息中心或编号投递记录去重。
         if (seen.has(event)) return true;
         seen.add(event);
         if (seen.size > 1024) seen.delete(seen.values().next().value);

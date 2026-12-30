@@ -138,7 +138,7 @@ export function install(path, executable, dry = false) {
   if (current !== before && current !== v1 && current !== v2 && current !== after) throw Error('原桥已被修改，保留用户改动');
   const check = spawnSync(process.execPath,['--input-type=module','--check'],{input:after,windowsHide:true});
   if (check.status !== 0) throw Error('接线语法检查失败');
-  const scripts = ['bridge.mjs','link.mjs','claude.mjs','ccdt-guard.mjs','legacy.mjs','notify.ps1'];
+  const scripts = ['bridge.mjs','link.mjs','sessions.mjs','providers.mjs','claude.mjs','ccdt-guard.mjs','legacy.mjs','notify.ps1'];
   const updates = scripts.map(name=>{
     const to = join(sub,name);
     safe(to);

@@ -1,9 +1,11 @@
-// 安装在原 QQ 桥的 neoflow/ 内。只经子进程标准输入通信，不监听本机端口。
+// 安装在原 QQ 桥的 neoflow/ 内。调用本机 CLI 并只读查询会话目录，不监听本机端口。
 import { readFileSync } from 'node:fs';
 import { dirname, join, isAbsolute } from 'node:path';
 import { execFile } from 'node:child_process';
 import { createLegacy } from './legacy.mjs';
 import { adapter, client } from './claude.mjs';
+import { directory } from './sessions.mjs';
+import { codex, ccdesk } from './providers.mjs';
 import { createBridge } from './bridge.mjs';
 
 function read(file) {
@@ -36,6 +38,10 @@ export function link({ dir, api, log, legacyProject }) {
   const native = ccdt && isAbsolute(ccdt) ? adapter({ ...client(ccdt), rpc }, join(dir,'neoflow'), log) : null;
   const bridge = createBridge({
     rpc, api, log, legacyProject, native,
+    sessions: directory({
+      dir:join(dir,'neoflow'), ownerDigest:config.ownerDigest,
+      platforms:{codex:codex(),ccdesk:ccdesk({ccdt})},
+    }),
     owners: () => read(join(dir, 'bridge.config.json')).ownerIds,
     ownerDigest: config.ownerDigest,
   });
