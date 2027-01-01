@@ -262,7 +262,7 @@ struct MenuUpdate {
 
 #[derive(Default)]
 struct TrayState {
-    hold: Mutex<hold::Hold<MenuUpdate>>,
+    hold: Mutex<hold::Hold<(Menu<tauri::Wry>, Commands)>>,
     commands: Mutex<CommandHistory>,
     revision: AtomicUsize,
 }
@@ -290,22 +290,12 @@ pub(super) fn refresh(app: &AppHandle) {
 
 fn queue_update(app: AppHandle, update: MenuUpdate) {
     let handle = app.clone();
-    if let Err(e) = app.run_on_main_thread(move || {
-        let ready = handle
-            .state::<TrayState>()
-            .hold
-            .lock()
-            .expect("托盘菜单锁损坏")
-            .offer(update);
-        if let Some(update) = ready {
-            apply_update(&handle, update);
-        }
-    }) {
+    if let Err(e) = app.run_on_main_thread(move || apply_update(&handle, update)) {
         report(&app, e);
     }
 }
 
-/// 只在主线程、菜单关着时调用。
+/// 在主线程准备下一份菜单。已绑定的菜单仍负责解析上次点击的 Windows 命令编号。
 fn apply_update(app: &AppHandle, update: MenuUpdate) {
     let state = app.state::<TrayState>();
     if state.revision.load(Ordering::Relaxed) != update.rev {
@@ -316,12 +306,11 @@ fn apply_update(app: &AppHandle, update: MenuUpdate) {
     };
     let result =
         native_menu(app, update.model, update.updates).and_then(|(menu, commands, tooltip)| {
-            icon.set_menu(Some(menu))?;
             state
-                .commands
+                .hold
                 .lock()
                 .expect("托盘菜单锁损坏")
-                .replace(commands);
+                .offer((menu, commands));
             icon.set_tooltip(Some(tooltip))
         });
     if let Err(e) = result {
@@ -331,31 +320,22 @@ fn apply_update(app: &AppHandle, update: MenuUpdate) {
 
 fn show_menu(icon: &tauri::tray::TrayIcon) {
     let app = icon.app_handle();
-    app.state::<TrayState>()
-        .hold
-        .lock()
-        .expect("托盘菜单锁损坏")
-        .open();
-    let result = icon.show_menu();
-    // 菜单开着时积压的刷新，会在这里返回后先于点击消息（WM_COMMAND）执行，
-    // 所以不能马上标记关闭。从别的线程排队，才会落在点击消息后面。
-    let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let app = handle.clone();
-        if let Err(e) = handle.run_on_main_thread(move || {
-            let pending = app
-                .state::<TrayState>()
-                .hold
+    let state = app.state::<TrayState>();
+    // TrackPopupMenu 返回时 WM_COMMAND 可能仍在排队。换绑只发生在下一次右键，
+    // 且必须在显示前完成。弹出期间 Windows 会进入嵌套消息循环，不能持有锁。
+    let ready = state.hold.lock().expect("托盘菜单锁损坏").open();
+    if let Some((menu, commands)) = ready {
+        match icon.set_menu(Some(menu)) {
+            Ok(()) => state
+                .commands
                 .lock()
                 .expect("托盘菜单锁损坏")
-                .close();
-            if let Some(update) = pending {
-                apply_update(&app, update);
-            }
-        }) {
-            report(&handle, e);
+                .replace(commands),
+            Err(e) => report(app, e),
         }
-    });
+    }
+    let result = icon.show_menu();
+    state.hold.lock().expect("托盘菜单锁损坏").close();
     if let Err(e) = result {
         report(app, e);
     }
