@@ -1,4 +1,5 @@
 const actions = new Map(Object.entries({
+  borrow_device: "申请共享设备", release_device: "归还设备或取消排队",
   apply_profile: "套用方案", undo_profile: "撤回方案",
   set_toggle: "切换开关", set_setting: "修改设置", run_action: "执行操作",
   launch: "启动", stop: "停止", write_config: "改配置原文", restore_backup: "还原备份",

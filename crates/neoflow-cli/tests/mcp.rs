@@ -118,12 +118,15 @@ fn 有中文(value: &Value) -> bool {
 
 #[test]
 fn 列出全部工具() {
-    // 场景：Agent 完成握手，列出全部工具，应有三十七个中文描述和对应的操作提示
+    // 场景：Agent 完成握手，列出全部工具，应有四十个中文描述和对应的操作提示
     let mut client = Client::connect();
     let list = client.request("tools/list", json!({}));
     let tools = list["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 37);
+    assert_eq!(tools.len(), 40);
     for name in [
+        "list_projects",
+        "borrow_device",
+        "release_device",
         "check_updates",
         "list_profiles",
         "preview_profile",
@@ -170,6 +173,7 @@ fn 列出全部工具() {
             matches!(
                 name,
                 "list_apps"
+                    | "list_projects"
                     | "check_updates"
                     | "list_profiles"
                     | "preview_profile"
@@ -192,6 +196,38 @@ fn 列出全部工具() {
             assert_eq!(tool["annotations"]["destructiveHint"], true);
         }
     }
+}
+
+#[test]
+fn 代理和看板共享设备票据() {
+    // 场景：登记本机测试资源后，代理从 MCP 查询并借还，桌面同源数据跟着变化。
+    let mut client = Client::connect();
+    let home = Home::new(client.tmp.path());
+    for change in [
+        json!({"action":"resource","name":"平板","kind":"device","target":"Tablet"}),
+        json!({"action":"create","name":"示例","goal":"验证","steps":["测试"],"resources":["r1"]}),
+    ] {
+        neoflow_core::projects::edit(&home, None, serde_json::from_value(change).unwrap()).unwrap();
+    }
+    assert_eq!(
+        client.ok("list_projects", json!({}))["resources"][0]["target"],
+        "Tablet"
+    );
+    let lease = client.ok(
+        "borrow_device",
+        json!({"project":"p2","resource":"r1","owner":"test"}),
+    );
+    assert_eq!(lease["position"], 0);
+    client.ok(
+        "release_device",
+        json!({"ticket":lease["ticket"],"owner":"test"}),
+    );
+    assert!(
+        neoflow_core::projects::load(&home)
+            .unwrap()
+            .queue
+            .is_empty()
+    );
 }
 
 #[test]

@@ -10,7 +10,7 @@ use neoflow_core::{
     home::Home,
     hotkeys,
     install::InstallOptions,
-    migrate, prefs, profile,
+    migrate, prefs, profile, projects,
     registry::{self, RegisterOptions},
     self_update, settings, toggle, updates,
 };
@@ -27,6 +27,73 @@ fn incoming(args: impl Iterator<Item = String>) -> Option<serde_json::Value> {
             Err(_) => serde_json::json!({"kind":"invalid"}),
         }
     })
+}
+
+#[tauri::command]
+async fn open_project(home: State<'_, Home>, id: String) -> Result<(), String> {
+    blocking(home, move |h| {
+        let project = projects::load(h)
+            .map_err(|e| e.to_string())?
+            .projects
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or("找不到项目")?;
+        let dir = registry::canonicalize(&project.path).map_err(|e| e.to_string())?;
+        if dir != project.path || !dir.is_dir() {
+            return Err("项目目录已变化，请核对路径".into());
+        }
+        tauri_plugin_opener::open_path(&dir, None::<&str>).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn project_board(home: State<'_, Home>) -> Result<projects::Board, String> {
+    blocking(home, |h| projects::load(h).map_err(|e| e.to_string())).await
+}
+
+#[tauri::command]
+async fn edit_projects(
+    home: State<'_, Home>,
+    revision: u64,
+    change: projects::Edit,
+) -> Result<projects::Board, String> {
+    blocking(home, move |h| {
+        projects::edit(h, Some(revision), change).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn borrow_device(
+    home: State<'_, Home>,
+    project: String,
+    resource: String,
+) -> Result<projects::Lease, String> {
+    blocking(home, move |h| {
+        projects::borrow(h, &project, &resource, &format!("desktop-{project}"))
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn release_device(
+    home: State<'_, Home>,
+    ticket: String,
+    owner: String,
+) -> Result<(), String> {
+    blocking(home, move |h| {
+        projects::release(h, &ticket, &owner).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn project_progress(
+    home: State<'_, Home>,
+) -> Result<Vec<neoflow_core::messages::Progress>, String> {
+    blocking(home, |h| neoflow_core::messages::progress(h, None, None)).await
 }
 
 #[tauri::command]
@@ -770,6 +837,12 @@ pub fn main() {
             set_theme,
             set_category,
             set_tags,
+            open_project,
+            project_board,
+            edit_projects,
+            borrow_device,
+            release_device,
+            project_progress,
             get_folders,
             edit_folders,
             edit_categories,

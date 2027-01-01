@@ -3,6 +3,7 @@
 mod api;
 mod dev;
 mod message;
+mod project;
 use clap::{Parser, Subcommand};
 use neoflow_core::{
     action,
@@ -89,6 +90,9 @@ enum Catalog {
 
 #[derive(Subcommand)]
 enum Command {
+    /// 项目看板、开工指引与设备队列
+    #[command(subcommand)]
+    Project(project::Project),
     /// 项目开发工作流（登记、门禁、派单、合入与打包）
     #[command(disable_help_flag = true)]
     Dev {
@@ -458,6 +462,7 @@ fn run(command: Option<Command>) -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::Task(action) => message::legacy(&home, action)?,
         Command::Dev { args } => dev::run(&args)?,
+        Command::Project(action) => project::run(&home, action)?,
         Command::Message(action) => message::run(home, action)?,
         Command::Profile(action) => run_profile(&home, action)?,
         Command::Catalog(action) => match action {
