@@ -8,7 +8,8 @@ import {
   Folder16Regular, MoreHorizontal20Regular, Open16Regular,
   Play16Regular, Stop16Regular,
 } from "@fluentui/react-icons";
-import { homepageLabel, iconButtonProps, iconColor, sourceLabel, statusLabel, type AppView } from "./model/apps";
+import { folderOf, homepageLabel, iconButtonProps, iconColor, sourceLabel, statusLabel, type AppView } from "./model/apps";
+import type { useLibraryFolders } from "./LibraryFolders";
 import { updateTarget, type AppUpdate } from "./model/updates";
 import { t } from "./i18n";
 import { Profiles } from "./Profiles";
@@ -92,7 +93,8 @@ function FoldSwitch({ id, busy, running }: { id: string; busy: boolean; running:
   </section>;
 }
 
-export function Detail({ updates, showActivity, takeover, setTakeover, categories, changed, id, busy, opening, act, running, revision, notify }: {
+export function Detail({ library, updates, showActivity, takeover, setTakeover, categories, changed, id, busy, opening, act, running, revision, notify }: {
+  library: ReturnType<typeof useLibraryFolders>;
   updates: AppUpdate[];
   showActivity: () => void;
   takeover?: Takeover; setTakeover: (value?: Takeover) => void;
@@ -188,6 +190,17 @@ export function Detail({ updates, showActivity, takeover, setTakeover, categorie
                 {app.description && <><dt>{t("description")}</dt><dd>{app.description}</dd></>}
                 {app.version && <><dt>{t("version")}</dt><dd>{app.version}</dd></>}
                 <AppApi id={id} busy={busy} revision={revision}/>
+                {library.folders.length > 0 && <>
+                  <dt>{t("projectFolder")}</dt><dd>
+                    <select aria-label={t("projectFolder")} disabled={busy || library.disabled}
+                      value={folderOf(library.folders, id) ?? ""}
+                      onChange={e => library.edit({ action: "move", id, target: e.target.value || null })
+                        .catch(e => notify(String(e)))}>
+                      <option value="">{t("noFolder")}</option>
+                      {library.folders.map(folder => <option key={folder.name} value={folder.name}>{folder.name}</option>)}
+                    </select>
+                  </dd>
+                </>}
                 <dt>{t("category")}</dt><dd>
                   <select aria-label={t("category")} disabled={busy || saving} value={app.category ?? ""}
                     onChange={e => update({ category: e.target.value || null })}>

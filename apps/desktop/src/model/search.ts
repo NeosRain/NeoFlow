@@ -1,6 +1,7 @@
 import { t } from "../i18n";
 import {
   filterApps, groupByCategory, groupByTags, includesAll, pickSelected, searchTerms, type AppView,
+  type LibraryFolder, type LibraryGroup,
 } from "./apps";
 import { groupSettings, type AppSettings, type SettingsCard, type Toggle } from "./settings";
 
@@ -47,18 +48,18 @@ function matchSettings(apps: AppView[], data: Map<string, Result>, terms: string
 }
 
 export function searchLibrary(apps: AppView[], data: Map<string, Result>, state: SearchState,
-  categories: string[] = [], byTags = false) {
+  categories: string[] = [], byTags = false, folders: LibraryFolder[] = []) {
   const { query, current, choice } = state;
   const terms = searchTerms(query);
-  const filtered = filterApps(apps, query);
+  const filtered = filterApps(apps, query, folders);
   const loading = terms.length > 0 && apps.some(app => !data.has(app.id));
   const { matches, errors } = matchSettings(terms.length && !loading ? apps : [], data, terms);
   const counts = new Map(matches.map(({ app, items }) => [app.id, items.length]));
   const total = matches.reduce((sum, group) => sum + group.items.length, 0);
   const summary = t("searchSummary").replace("{apps}", String(counts.size)).replace("{n}", String(total));
-  const groups = total
+  const groups: LibraryGroup[] = total
     ? [{ tag: "", apps: [...matches.map(g => g.app), ...filtered.filter(app => !counts.has(app.id))] }]
-    : byTags ? groupByTags(filtered) : groupByCategory(filtered, categories);
+    : byTags ? groupByTags(filtered) : groupByCategory(filtered, categories, terms.length ? [] : folders);
   const visible = groups.flatMap(group => group.apps);
   // 只有用户主动点选才修改 current，自动显示的首项不影响清空后的选择。
   const picked = choice && (visible.some(a => a.id === choice.id)

@@ -7,7 +7,7 @@
 | 消息中心 | 单机器人、QQ 内发「帮助」看教程、Codex 与 CC Desk 会话按项目分类、运行中筛选和编号直发、专用 MCP、原生题号复核、脚本进度与通知、被动长测与故障核对 | [接入说明](messages.md) |
 | CLI | dev / message / list / info / register / uninstall / run / open / stop / install / update / check / mcp / version | 支持 --json |
 | MCP | `neoflow mcp`（stdio），37 个工具，写操作记入 `activity.jsonl`；不经手 key、不开放不可逆操作 | 四批全部合入 |
-| 桌面界面 | 方案 B「列表+常驻详情」、详情页可折叠分组、打开界面、深浅色、自绘标题栏、托盘中枢、API 连接、迁移、分类、Agent 动态、发现页 | 单实例 |
+| 桌面界面 | 方案 B「列表+常驻详情」、详情页可折叠分组、打开界面、深浅色、自绘标题栏、托盘中枢、API 连接、迁移、分类、项目文件夹、Agent 动态、发现页 | 单实例。「我的软件」底部可新建文件夹并批量收纳软件 |
 | 待修 | 无 | #001–#021 已修 |
 | 远端仓库 | NeosRain/NeoFlow（公开，HTTPS 推送） | 打 `v*` 标签由 `.github/workflows/release.yml` 自动发 Release |
 | 软件目录 | NeosRain/aineo-catalog（HTTPS 推送；独立维护） | 首个条目 ripgrep，真机经目录安装成功 |

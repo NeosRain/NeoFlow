@@ -32,13 +32,25 @@ export function listStatus(app: AppView) {
   return app.running ? statusLabel(app) : sourceLabel(app.source) + " · " + statusLabel(app);
 }
 
-export function groupByCategory(apps: AppView[], categories: string[]) {
+export type LibraryFolder = { name: string; apps: string[] };
+export type LibraryGroup = { tag: string; apps: AppView[]; folder?: LibraryFolder };
+
+export function folderOf(folders: LibraryFolder[], id: string) {
+  return folders.find(folder => folder.apps.includes(id))?.name;
+}
+
+export function groupByCategory(apps: AppView[], categories: string[], folders: LibraryFolder[] = []): LibraryGroup[] {
+  const sections = folders.map(folder => ({ tag: folder.name, folder, apps: [] as AppView[] }));
+  const members = new Map<string, AppView[]>();
+  for (const section of sections) {
+    for (const id of section.folder.apps) members.set(id, section.apps);
+  }
   const groups = new Map(categories.map(name => [name, [] as AppView[]]));
   const other: AppView[] = [];
-  for (const app of apps) (groups.get(app.category ?? "") ?? other).push(app);
+  for (const app of apps) (members.get(app.id) ?? groups.get(app.category ?? "") ?? other).push(app);
   const result = Array.from(groups, ([tag, apps]) => ({ tag, apps })).filter(group => group.apps.length);
   if (other.length) result.push({ tag: t("uncategorized"), apps: other });
-  return result;
+  return [...sections, ...result];
 }
 
 export function groupByTags(apps: AppView[]) {
@@ -65,10 +77,11 @@ export function includesAll(terms: string[], ...fields: string[]) {
   return terms.every(term => values.some(value => value.includes(term)));
 }
 
-export function filterApps(apps: AppView[], query: string) {
+export function filterApps(apps: AppView[], query: string, folders: LibraryFolder[] = []) {
   const terms = searchTerms(query);
+  if (!terms.length) return apps;
   return apps.filter(app =>
-    includesAll(terms, app.name, app.id, app.description, app.category ?? "", ...app.tags)
+    includesAll(terms, app.name, app.id, app.description, app.category ?? "", folderOf(folders, app.id) ?? "", ...app.tags)
   );
 }
 

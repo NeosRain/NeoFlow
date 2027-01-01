@@ -33,6 +33,30 @@ function results(state = hot, data = values) {
   return searchLibrary(apps, data, state);
 }
 
+it("项目文件夹集中显示成员并保留空文件夹", () => {
+  // 场景：跨分类收纳两个软件，列表优先展示文件夹，其他软件留在原分类，已卸载项不占位。
+  const folders = [{ name: "创作", apps: ["snow", "note", "gone"] }, { name: "学习", apps: [] }];
+  const library = [{ ...note, category: "开发" }, { ...snow, category: "媒体" }, key];
+  const view = searchLibrary(library, new Map(), initial, ["媒体", "开发"], false, folders);
+  expect(view.groups.map(g => [g.tag, g.apps.map(a => a.id)])).toEqual([
+    ["创作", ["note", "snow"]], ["学习", []], ["未分类", ["key"]],
+  ]);
+  expect(view.selected).toBe("snow");
+});
+
+it("按标签和搜索都能找到文件夹里的软件", () => {
+  // 场景：文件夹里的软件可按标签查看，按文件夹名与软件名组合搜索，设置命中仍独立计数。
+  const folders = [{ name: "创作", apps: ["snow", "note"] }];
+  const tags = searchLibrary(apps, values, initial, [], true, folders);
+  expect(tags.groups.map(g => [g.tag, g.apps.map(a => a.id)])).toEqual([["Tools", ["note", "snow", "key"]]]);
+  const found = searchLibrary(apps, values, changeQuery(initial, "创作 notes"), [], false, folders);
+  expect(found.groups.flatMap(g => g.apps.map(a => a.id))).toEqual(["note"]);
+  expect(found.selected).toBe("note");
+  const matched = searchLibrary(apps, values, hot, [], false, folders);
+  expect(matched.total).toBe(4);
+  expect(matched.groups.flatMap(g => g.apps.map(a => a.id))).toEqual(["snow", "note", "key"]);
+});
+
 it("没有搜索词时保持原样", () => {
   // 场景：搜索框为空时无需读取设置，按原分类显示并保留选中软件
   const view = results(initial, new Map());
