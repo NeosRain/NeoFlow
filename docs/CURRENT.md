@@ -8,7 +8,7 @@
 | CLI | dev / message / list / info / register / uninstall / run / open / stop / install / update / check / mcp / version | 支持 --json |
 | MCP | `neoflow mcp`（stdio），37 个工具，写操作记入 `activity.jsonl`；不经手 key、不开放不可逆操作 | 四批全部合入 |
 | 桌面界面 | 方案 B「列表+常驻详情」、详情页可折叠分组、打开界面、深浅色、自绘标题栏、托盘中枢、API 连接、迁移、分类、项目文件夹、Agent 动态、发现页 | 单实例。「我的软件」底部可新建文件夹并批量收纳软件 |
-| 待修 | 无 | #001–#021 已修 |
+| 待修 | 无 | 托盘刷新后的退出命令已修，见 #030 |
 | 远端仓库 | NeosRain/NeoFlow（公开，HTTPS 推送） | 打 `v*` 标签由 `.github/workflows/release.yml` 自动发 Release |
 | 软件目录 | NeosRain/aineo-catalog（HTTPS 推送；独立维护） | 首个条目 ripgrep，真机经目录安装成功 |
 | 一行安装 | `install.ps1` + `neoflow setup` + `neoflow dev package` | v0.1.0 已发布，真机 `irm` 安装到临时目录通过 |
