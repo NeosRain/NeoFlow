@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, type PointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Phone20Regular, Camera20Regular } from "@fluentui/react-icons";
+import { mirror } from "./androidStream";
 import { poll } from "./poll";
 import { point, feedback, paint, type Point, type Source, type Mark } from "./model/android";
 import type { Board } from "./model/projects";
@@ -38,6 +39,11 @@ export function AndroidDesk({ focus, notify }: Props) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const stream = useRef<ReturnType<typeof mirror> | undefined>(undefined);
+  const lastFrame = useRef<VideoFrame | undefined>(undefined);
+  const frozen = useRef(false);
+  const [fallback, compatibility] = useState("");
+  const [visible, setVisible] = useState(!document.hidden);
   const drag = useRef<{ start: Point; time: number; id: number; quick: boolean } | undefined>(undefined);
   const device = devices.find((d) => key(d) === selected && available(d));
   const projects = board?.projects.filter((p) => p.stage !== "archived") ?? [];
@@ -78,7 +84,48 @@ export function AndroidDesk({ focus, notify }: Props) {
   }, [refresh, selected]);
 
   useEffect(() => {
+    const update = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+  function display(frame: VideoFrame) {
     const el = canvas.current!;
+    if (el.width !== frame.displayWidth || el.height !== frame.displayHeight) {
+      drag.current = undefined;
+      el.width = frame.displayWidth;
+      el.height = frame.displayHeight;
+    }
+    el.getContext("2d")!.drawImage(frame, 0, 0);
+    setReady(true);
+  }
+  useEffect(() => {
+    compatibility("");
+    setReady(false);
+    if (!device || !visible) return;
+    stream.current = mirror(
+      device,
+      (frame) => {
+        lastFrame.current?.close();
+        lastFrame.current = frame.clone();
+        if (!frozen.current) display(frame);
+      },
+      (reason) => {
+        stream.current = undefined;
+        setReady(false);
+        drag.current = undefined;
+        compatibility(reason);
+      },
+    );
+    return () => {
+      stream.current?.stop();
+      stream.current = undefined;
+      lastFrame.current?.close();
+      lastFrame.current = undefined;
+    };
+  }, [selected, visible]);
+  useEffect(() => {
+    const el = canvas.current!;
+    frozen.current = !!shot;
     // 右键按下即冻结，后续拖动仍属于同一次手势。
     if (!shot || !drag.current?.quick) drag.current = undefined;
     if (shot) {
@@ -87,10 +134,14 @@ export function AndroidDesk({ focus, notify }: Props) {
       paint(el, shot.base, shot.marks);
       return;
     }
+    if (!fallback && lastFrame.current) {
+      display(lastFrame.current);
+      return;
+    }
     setReady(false);
     el.width = 1;
     el.height = 1;
-    if (!device) return;
+    if (!device || !fallback || !visible || stream.current) return;
     let live = true;
     const stop = poll(async () => {
       try {
@@ -121,11 +172,11 @@ export function AndroidDesk({ focus, notify }: Props) {
       live = false;
       stop();
     };
-  }, [device && key(device), shot]);
+  }, [selected, shot, fallback, visible]);
 
   function capture() {
     const el = canvas.current;
-    if (!el || !device || !ready || shot) return;
+    if (!el || !device || !ready || shot || (drag.current && !drag.current.quick)) return;
     const base = document.createElement("canvas");
     base.width = el.width;
     base.height = el.height;
@@ -159,8 +210,21 @@ export function AndroidDesk({ focus, notify }: Props) {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   });
-  async function send(action: Record<string, unknown>) {
+  async function send(
+    action:
+      | { kind: "text"; text: string }
+      | { kind: "back" | "home" | "enter" | "delete" }
+      | { kind: "tap" | "swipe"; x: number; y: number; end_x?: number; end_y?: number; ms?: number },
+  ) {
     if (!device || !ready || busy || shot) return;
+    if (stream.current) {
+      if (action.kind === "text") stream.current.paste(action.text);
+      else if (action.kind !== "tap" && action.kind !== "swipe") {
+        const codes = { back: 4, home: 3, enter: 66, delete: 67 } as const;
+        stream.current.key(codes[action.kind]);
+      }
+      return;
+    }
     setBusy(true);
     try {
       await invoke("android_input", { target: device, action });
@@ -200,6 +264,8 @@ export function AndroidDesk({ focus, notify }: Props) {
           y: Math.max(5, Math.min(bounds.height - 136, e.clientY - bounds.top + 10)),
         });
       } else if (finish) freeze({ ...shot, marks });
+    } else if (stream.current && !current.quick) {
+      stream.current.touch(finish ? "up" : "move", end, e.currentTarget);
     } else if (finish && !current.quick) {
       const ms = Math.round(performance.now() - time);
       const tap = Math.hypot(start.x - end.x, start.y - end.y) < 12 && ms < 500;
@@ -278,6 +344,7 @@ export function AndroidDesk({ focus, notify }: Props) {
           disabled={!!shot || busy}
           onChange={(e) => {
             setReady(false);
+            setText("");
             select(e.target.value);
             fail("");
           }}
@@ -299,6 +366,40 @@ export function AndroidDesk({ focus, notify }: Props) {
             ref={canvas}
             aria-label="安卓画面"
             style={{ display: shot || ready ? "block" : "none", cursor: shot ? "crosshair" : "pointer" }}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (
+                shot ||
+                !ready ||
+                !stream.current ||
+                e.ctrlKey ||
+                e.altKey ||
+                e.metaKey ||
+                e.nativeEvent.isComposing
+              )
+                return;
+              if (e.key === "Enter") stream.current.key(66);
+              else if (e.key === "Backspace") stream.current.key(67);
+              else if (/^[ -~]$/.test(e.key)) stream.current.text(e.key);
+              else return;
+              e.preventDefault();
+            }}
+            onPaste={(e) => {
+              if (shot || !ready || !stream.current) return;
+              e.preventDefault();
+              const value = e.clipboardData.getData("text");
+              if (value.length > 200) return notify("一次最多粘贴 200 个字符");
+              if (value) stream.current.paste(value);
+            }}
+            onWheel={(e) => {
+              const el = e.currentTarget;
+              if (!shot && ready && e.deltaY)
+                stream.current?.scroll(
+                  e.deltaY,
+                  point(el.getBoundingClientRect(), el.width, el.height, e.clientX, e.clientY),
+                  el,
+                );
+            }}
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => {
               if (region || !e.isPrimary || (e.button !== 0 && e.button !== 2) || (!shot && disabled)) return;
@@ -313,10 +414,19 @@ export function AndroidDesk({ focus, notify }: Props) {
               }
               e.currentTarget.setPointerCapture(e.pointerId);
               drag.current = { start: position(e), time: performance.now(), id: e.pointerId, quick };
+              if (!shot && !quick) stream.current?.touch("down", drag.current.start, e.currentTarget);
             }}
             onPointerMove={(e) => gesture(e, false)}
             onPointerUp={(e) => gesture(e, true)}
+            onLostPointerCapture={(e) => {
+              if (!shot && drag.current?.id === e.pointerId && !drag.current.quick) {
+                stream.current?.touch("up", position(e), e.currentTarget);
+                drag.current = undefined;
+              }
+            }}
             onPointerCancel={(e) => {
+              if (!shot && drag.current && !drag.current.quick)
+                stream.current?.touch("up", position(e), e.currentTarget);
               if (drag.current?.quick) freeze(undefined);
               else if (shot) paint(e.currentTarget, shot.base, shot.marks);
               drag.current = undefined;
@@ -369,7 +479,9 @@ export function AndroidDesk({ focus, notify }: Props) {
               <h2>{device?.model || "设备调试"}</h2>
               <small>
                 {ready
-                  ? "左键操作手机，右键点一下就能写批注。拖动右键可框选。"
+                  ? fallback
+                    ? "截图模式 · 左键操作，右键批注。" + fallback
+                    : "scrcpy 实时 · 左键拖动，滚轮翻页，右键批注。"
                   : "选择设备后可点击、长按和滑动"}
               </small>
               <button className="primary" disabled={!ready} onClick={capture} title="Ctrl + Shift + S">
@@ -401,11 +513,14 @@ export function AndroidDesk({ focus, notify }: Props) {
                   aria-label="输入到设备"
                   maxLength={200}
                   value={text}
-                  placeholder="英文或数字"
+                  placeholder={fallback ? "英文或数字" : "中文或英文"}
                   onChange={(e) => setText(e.target.value)}
                 />
                 <button disabled={disabled || !text}>输入</button>
               </form>
+              {ready && !fallback && (
+                <small>点手机输入框后可直接打英文。中文用上方输入或 Ctrl+V，会写入设备剪贴板。</small>
+              )}
               <strong>本次反馈 · {name}</strong>
               {!history.some((s) => s.projectId === project) && (
                 <small>截图后画圈、写备注，再复制到项目会话。最近 6 张保留到退出。</small>
