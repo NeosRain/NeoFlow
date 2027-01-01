@@ -53,6 +53,26 @@ async fn project_board(home: State<'_, Home>) -> Result<projects::Board, String>
 }
 
 #[tauri::command]
+async fn project_commits(
+    home: State<'_, Home>,
+    ids: Vec<String>,
+) -> Result<serde_json::Value, String> {
+    blocking(home, move |h| {
+        let board = projects::load(h).map_err(|e| e.to_string())?;
+        let mut rows = serde_json::Map::new();
+        for p in board.projects.iter().filter(|p| ids.contains(&p.id)) {
+            let value = match p.latest_commit() {
+                Ok(summary) => serde_json::json!({ "summary": summary }),
+                Err(e) => serde_json::json!({ "error": e.to_string() }),
+            };
+            rows.insert(p.id.clone(), value);
+        }
+        Ok(serde_json::Value::Object(rows))
+    })
+    .await
+}
+
+#[tauri::command]
 async fn edit_projects(
     home: State<'_, Home>,
     revision: u64,
@@ -839,6 +859,7 @@ pub fn main() {
             set_tags,
             open_project,
             project_board,
+            project_commits,
             edit_projects,
             borrow_device,
             release_device,

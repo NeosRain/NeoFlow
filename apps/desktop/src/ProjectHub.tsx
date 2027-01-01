@@ -14,6 +14,7 @@ import type { Progress } from "./model/messages";
 import {
   kinds,
   linkedResources,
+  projectGoal,
   projectProgress,
   stages,
   status,
@@ -24,6 +25,7 @@ import {
   type Ticket,
 } from "./model/projects";
 import { ProjectForm, ResourceForm } from "./ProjectForms";
+import { ProjectStart } from "./ProjectStart";
 import "./projects.css";
 
 type Page = "home" | "projects" | "resources";
@@ -115,7 +117,7 @@ export function ProjectHub(props: Props) {
       {!hub ? (
         !failure && <p>读取项目中…</p>
       ) : props.page === "home" ? (
-        <Home hub={hub} />
+        <HomePage hub={hub} />
       ) : props.page === "projects" ? (
         <Projects hub={hub} />
       ) : (
@@ -137,25 +139,77 @@ function Meter({ p }: { p: Project }) {
 function State({ hub, p }: { hub: Hub; p: Project }) {
   const text = status(p, hub.board.queue, projectProgress(p, hub.progress));
   return (
-    <span className={"ph-status" + (["有阻塞", "脚本失败"].includes(text) ? " problem" : "")}>{text}</span>
+    <span className={"ph-status" + (["有阻塞", "脚本失败", "AI 遇阻"].includes(text) ? " problem" : "")}>
+      {text}
+    </span>
   );
 }
 
-function Home({ hub }: { hub: Hub }) {
-  const { apps, board, navigate } = hub;
+const homeLimit = 6;
+function homeProjects({ board, progress }: Hub) {
   const active = board.projects.filter((p) => p.stage === "active");
-  const blocked = active.find((p) => p.blocker || projectProgress(p, hub.progress)?.status === "failed");
+  const projects = [...active, ...board.projects.filter((p) => p.stage === "later")];
+  const blocked = active.find((p) => p.blocker || projectProgress(p, progress)?.status === "failed");
+  const priority = blocked?.id ?? board.queue[0]?.project;
+  const index = projects.findIndex((p) => p.id === priority);
+  if (index > 0) projects.unshift(...projects.splice(index, 1));
+  return projects;
+}
+
+type Commits = Record<string, string>;
+
+function HomePage({ hub }: { hub: Hub }) {
+  const [commits, setCommits] = useState<Commits>({});
+  const [failure, setFailure] = useState("");
+  const ids = homeProjects(hub)
+    .slice(0, homeLimit)
+    .map((p) => p.id)
+    .join(",");
+  useEffect(() => {
+    if (!ids) return;
+    let live = true;
+    const stop = poll(async () => {
+      try {
+        const rows = await invoke<Record<string, { summary?: string; error?: string }>>("project_commits", {
+          ids: ids.split(","),
+        });
+        if (live) {
+          const summaries: Commits = {};
+          for (const [id, row] of Object.entries(rows)) {
+            if (row.error) summaries[id] = "读取失败 · " + row.error;
+            else if (row.summary) summaries[id] = "提交 · " + row.summary;
+          }
+          setCommits(summaries);
+          setFailure("");
+        }
+      } catch (e) {
+        if (live) setFailure(String(e));
+      }
+      return 60000;
+    });
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [ids]);
+  return (
+    <>
+      {failure && <small role="alert">{failure}</small>}
+      <Home hub={hub} commits={commits} />
+    </>
+  );
+}
+
+export function Home({ hub, commits }: { hub: Hub; commits: Commits }) {
+  const { apps, board, navigate } = hub;
+  const projects = homeProjects(hub);
+  const active = projects.filter((p) => p.stage === "active");
   const first = board.queue[0];
-  const current = blocked ?? board.projects.find((p) => p.id === first?.project) ?? active[0];
-  const summary = blocked
-    ? blocked.blocker || projectProgress(blocked, hub.progress)?.text
-    : first
-      ? "正在使用 " +
-        board.resources.find((r) => r.id === first.resource)?.name +
-        " · " +
-        (board.queue.length - 1) +
-        " 项排队"
-      : current?.steps[current.completed];
+  const [selection, setSelection] = useState(projects[0]?.id);
+  const visible = projects.slice(0, homeLimit);
+  const current = visible.find((p) => p.id === selection) ?? visible[0];
+  const report = current && projectProgress(current, hub.progress);
+  const resources = current ? linkedResources(board.projects, current) : [];
   const linked = new Set(active.flatMap((p) => linkedResources(board.projects, p)));
   const priority = new Set(
     board.resources.filter((r) => r.kind === "software" && linked.has(r.id)).map((r) => r.target),
@@ -174,33 +228,108 @@ function Home({ hub }: { hub: Hub }) {
           消息中心 <ChevronRight16Regular />
         </button>
       </div>
-      <section className="ph-hero">
-        <div className="ph-stack">
-          <strong>{blocked ? "需要处理" : first ? "共享设备" : current ? "继续推进" : "我的项目"}</strong>
-          <h2>{current?.name ?? (board.projects.length ? "安排本轮项目" : "从一个项目开始")}</h2>
-          <p>{summary ?? "登记已有目录，或用一套流程和共用工具开新项目。"}</p>
-          <div className="ph-row">
-            <button
-              className="primary"
-              onClick={() =>
-                current
-                  ? navigate("projects", current.id)
-                  : navigate("projects", board.projects.length ? "" : "new")
-              }
-            >
-              {current ? "进入项目" : board.projects.length ? "查看看板" : "添加项目"}
-            </button>
-            <button className="ph-link" onClick={() => navigate("resources", first?.resource)}>
-              {first ? "设备队列" : "资源库"} <ChevronRight16Regular />
-            </button>
+      {!current ? (
+        <section className="ph-hero">
+          <div className="ph-stack">
+            <h2>{board.projects.length ? "本轮项目都已收好" : "从一个项目开始"}</h2>
+            <p>添加已有工程，或新建一个项目。之后在这里看进度、给 AI 安排下一步。</p>
+            <div className="ph-row">
+              <button className="primary" onClick={() => navigate("projects", "new")}>
+                添加项目
+              </button>
+              <button onClick={() => navigate("projects")}>全部项目</button>
+              <button className="ph-link" onClick={() => navigate("resources")}>
+                资源库
+              </button>
+            </div>
           </div>
+          <div className="ph-art" aria-hidden>
+            <span />
+            <span />
+            <span>
+              <Board20Regular />
+            </span>
+          </div>
+        </section>
+      ) : (
+        <div className="ph-work">
+          <section className="ph-pick">
+            <div className="ph-row">
+              <h2>选个项目</h2>
+              <button className="ph-link" onClick={() => navigate("projects")}>
+                全部项目 <ChevronRight16Regular />
+              </button>
+            </div>
+            {visible.map((p) => {
+              const latest = projectProgress(p, hub.progress);
+              const text =
+                p.blocker || latest?.text || commits[p.id] || projectGoal(p) || "还没有进度，选中后可以问 AI";
+              return (
+                <button
+                  key={p.id}
+                  className="ph-choice"
+                  aria-pressed={current.id === p.id}
+                  onClick={() => setSelection(p.id)}
+                >
+                  <span className="ph-row">
+                    <strong>
+                      <Folder20Regular /> {p.name}
+                    </strong>
+                    <State p={p} hub={hub} />
+                  </span>
+                  <small title={text}>{text}</small>
+                </button>
+              );
+            })}
+            {projects.length > homeLimit && (
+              <button className="ph-link" onClick={() => navigate("projects")}>
+                还有 {projects.length - homeLimit} 个项目
+              </button>
+            )}
+          </section>
+          <section className="ph-hero ph-launch">
+            <div className="ph-row">
+              <h2>{current.name}</h2>
+              <button className="ph-link" onClick={() => navigate("projects", current.id)}>
+                项目详情 <ChevronRight16Regular />
+              </button>
+            </div>
+            {commits[current.id] && <p title={commits[current.id]}>{commits[current.id]}</p>}
+            {current.blocker && <p role="alert">卡在 · {current.blocker}</p>}
+            {report && (
+              <p className={report.status === "failed" ? "problem" : ""} title={report.text}>
+                {new Date(report.updated).toLocaleString()} · {report.text}
+              </p>
+            )}
+            <div className="ph-row">
+              <small className="ph-grow">下一步 · {current.steps[current.completed]}</small>
+              <Meter p={current} />
+            </div>
+            {!!resources.length && (
+              <small>
+                可复用 ·{" "}
+                {board.resources
+                  .filter((r) => resources.includes(r.id))
+                  .map((r) => r.name)
+                  .join("、")}
+              </small>
+            )}
+            <ProjectStart hub={hub} p={current} key={current.id} />
+          </section>
         </div>
-        <div className="ph-art" aria-hidden>
-          <span />
-          <span />
-          <span>{first ? <Phone20Regular /> : <Board20Regular />}</span>
+      )}
+      {first && (
+        <div className="ph-row">
+          <Phone20Regular />
+          <span>
+            {board.projects.find((p) => p.id === first.project)?.name} 正在使用{" "}
+            {board.resources.find((r) => r.id === first.resource)?.name} · {board.queue.length - 1} 项排队
+          </span>
+          <button className="ph-link" onClick={() => navigate("resources", first.resource)}>
+            设备队列 <ChevronRight16Regular />
+          </button>
         </div>
-      </section>
+      )}
       <div className="ph-row">
         <h2>常用软件</h2>
         <button className="ph-link" onClick={() => navigate("library")}>
@@ -224,25 +353,16 @@ function Home({ hub }: { hub: Hub }) {
           </button>
         ))}
       </div>
-      <div className="ph-row">
-        <h2>本轮项目</h2>
-        <button className="ph-link" onClick={() => navigate("projects")}>
-          全部项目 <ChevronRight16Regular />
-        </button>
-      </div>
-      {!active.length && <small>在项目看板中把项目移到「本轮推进」。</small>}
-      {active.map((p) => (
-        <button key={p.id} className="ph-tile" onClick={() => navigate("projects", p.id)}>
-          <Folder20Regular />
-          <span className="ph-grow">
-            {p.name}
-            <small>{p.goal}</small>
-          </span>
-          <Meter p={p} />
-          <State p={p} hub={hub} />
-          <ChevronRight16Regular />
-        </button>
-      ))}
+      {current && (
+        <div className="ph-row">
+          <button className="ph-link" onClick={() => navigate("projects", "new")}>
+            ＋ 添加项目
+          </button>
+          <button className="ph-link" onClick={() => navigate("resources")}>
+            资源库 <ChevronRight16Regular />
+          </button>
+        </div>
+      )}
     </>
   );
 }
@@ -367,7 +487,7 @@ function Projects({ hub }: { hub: Hub }) {
                       <strong>
                         <Folder20Regular /> {q.name}
                       </strong>
-                      <span>{q.goal}</span>
+                      <span>{projectGoal(q) || "点击设置目标或查进度"}</span>
                       <Meter p={q} />
                       <span className="ph-row">
                         <small>{q.agent || q.steps[q.completed]}</small>
@@ -492,7 +612,7 @@ function ProjectDetail({
       </div>
       <section className="ph-box ph-stack">
         <div className="ph-row">
-          <h2>{p.goal}</h2>
+          <h2>{projectGoal(p) || "安排下一步"}</h2>
           <State p={p} hub={hub} />
           <select
             className="ph-end"
@@ -515,6 +635,11 @@ function ProjectDetail({
         <div className="ph-row">
           <Meter p={p} />
           <strong className="ph-grow">{p.steps[p.completed] ?? "已完成"}</strong>
+          {p.stage === "later" && (
+            <button disabled={saving} onClick={() => edit({ action: "move", project: p.id, stage: "active" })}>
+              开始推进
+            </button>
+          )}
           {p.stage === "active" && (
             <button
               className="primary"
@@ -525,6 +650,7 @@ function ProjectDetail({
             </button>
           )}
         </div>
+        {p.stage !== "done" && <ProjectStart hub={hub} p={p} />}
         <details>
           <summary>工作流与交接 · {p.agent || "未指定"}</summary>
           <ol>
