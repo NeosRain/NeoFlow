@@ -10,6 +10,7 @@ import { parseValue, validBackupKeep } from "./model/settings";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
+  Home20Regular, Board20Regular, Box20Regular,
   Add20Regular, Bot20Regular, ChatMultiple20Regular, CompassNorthwest20Regular, FolderAdd20Regular,
   Tag16Regular, Keyboard20Regular, Library20Regular, Search16Regular, Settings20Regular,
 } from "@fluentui/react-icons";
@@ -31,9 +32,10 @@ import { iconButtonProps, listStatus, type AppView, type LibraryFolder } from ".
 import { resultMessage, updateTarget, type UpdateReport, type UpdateResult } from "./model/updates";
 import { t } from "./i18n";
 import "./style.css";
+import { ProjectHub } from "./ProjectHub";
 
-const pages = { library: Library20Regular,
-  messages: ChatMultiple20Regular, hotkeys: Keyboard20Regular, discover: CompassNorthwest20Regular,
+const pages = { home: Home20Regular, library: Library20Regular, projects: Board20Regular,
+  messages: ChatMultiple20Regular, resources: Box20Regular, discover: CompassNorthwest20Regular, hotkeys: Keyboard20Regular,
   agent: Bot20Regular, settings: Settings20Regular };
 type Page = keyof typeof pages;
 type ListView = { apps: AppView[]; errors: { folder: string; reason: string }[] };
@@ -215,7 +217,8 @@ function Settings({ notify, prefs, setPrefs, report, checking, check }: Notice &
 export function App({ prefs, setPrefs, themeError }: Preferences & { themeError: string }) {
   const [dropped, setDropped] = useState<string>();
   const [activityApp, setActivityApp] = useState("");
-  const [page, setPage] = useState<Page>("library");
+  const [page, setPage] = useState<Page>("home");
+  const [hubFocus, setHubFocus] = useState("");
   const categories = prefs?.categories ?? [];
   const library = useLibraryFolders();
   const [editingFolder, setEditingFolder] = useState<LibraryFolder | "new">();
@@ -345,7 +348,7 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
   }, [page, revision, setPrefs]);
 
   useEffect(() => {
-    if (page !== "library" && page !== "hotkeys" && page !== "agent") return;
+    if (page === "settings" || page === "messages" || page === "discover") return;
     let active = true;
     const stop = poll(async () => {
       try {
@@ -354,7 +357,7 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
       } catch (e) {
         if (active) setError(String(e));
       }
-      return page === "library" ? 3000 : undefined;
+      return page === "library" || page === "home" ? 3000 : undefined;
     });
     return () => { active = false; stop(); };
   }, [revision, page]);
@@ -405,7 +408,7 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
     <nav>{(Object.keys(pages) as Page[]).map(key => {
       const Glyph = pages[key];
       return <button key={key} {...iconButtonProps(key)} aria-current={page === key}
-        onClick={() => { setActivityApp(""); setPage(key); select(null); }}>
+        onClick={() => { setActivityApp(""); setHubFocus(""); setPage(key); select(null); }}>
         <Glyph/><span>{t(key)}</span>
       </button>;
     })}</nav>
@@ -414,7 +417,14 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
       <Activity mode={page === "messages" ? "visible" : "hidden"}>
         <Messages notify={notify}/>
       </Activity>
-      {page === "messages" ? null : page === "settings" ? <>
+      {page === "messages" ? null : page === "home" || page === "projects" || page === "resources" ?
+        <ProjectHub key={page + ":" + hubFocus} page={page} focus={hubFocus} apps={apps} error={error}
+          act={act} busy={busy} notify={notify}
+          navigate={(target, focus = "") => {
+            setHubFocus(focus);
+            if (target === "library") { setQuery(""); select(focus || null); }
+            setPage(target);
+          }}/> : page === "settings" ? <>
         {loadError && <p role="alert">{loadError}</p>}
         <Settings notify={notify} prefs={prefs} setPrefs={setPrefs} report={report}
           checking={checking} check={() => checkUpdates(true)}/>

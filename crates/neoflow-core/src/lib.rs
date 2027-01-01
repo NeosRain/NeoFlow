@@ -24,6 +24,7 @@ pub mod migrate;
 mod oem;
 pub mod prefs;
 pub mod profile;
+pub mod projects;
 pub mod registry;
 pub mod scaffold;
 pub mod self_update;

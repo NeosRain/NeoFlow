@@ -280,8 +280,63 @@ struct AppConnection {
     choice: String,
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct DeviceRequest {
+    project: String,
+    resource: String,
+    owner: String,
+}
+#[derive(Deserialize, JsonSchema)]
+struct DeviceReturn {
+    ticket: String,
+    owner: String,
+}
+
 #[tool_router]
 impl Server {
+    #[tool(
+        description = "查询本机项目、已关联资源和设备队列。Skill 路径为本机引用。",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_projects(&self) -> Result<String, String> {
+        self.read(|h| Ok(json!(neoflow_core::projects::load(h)?)))
+            .await
+    }
+
+    #[tool(
+        description = "按项目 ID、设备资源 ID 和本次会话独有的 owner 排队。同参数重复查询，只有 position 为 0 才能使用设备。"
+    )]
+    async fn borrow_device(
+        &self,
+        peer: Peer<RoleServer>,
+        Parameters(a): Parameters<DeviceRequest>,
+    ) -> Result<String, String> {
+        self.change(peer, move |h| {
+            Ok(json!(neoflow_core::projects::borrow(
+                h,
+                &a.project,
+                &a.resource,
+                &a.owner
+            )?))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "结束设备操作并清理本项目测试数据后，用原 ticket 与 owner 归还设备，也可取消自己的排队。"
+    )]
+    async fn release_device(
+        &self,
+        peer: Peer<RoleServer>,
+        Parameters(a): Parameters<DeviceReturn>,
+    ) -> Result<String, String> {
+        self.change(peer, move |h| {
+            neoflow_core::projects::release(h, &a.ticket, &a.owner)?;
+            Ok(json!({"released":a.ticket}))
+        })
+        .await
+    }
+
     #[tool(
         description = "检查 GitHub Release 软件和 NeoFlow 的更新，只列出版本变化，不安装",
         annotations(read_only_hint = true)
