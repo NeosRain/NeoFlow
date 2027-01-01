@@ -6,7 +6,7 @@
 - `crates/neoflow-cli/src/project.rs`
 - `crates/neoflow-cli/tests/project_hub.rs`
 - `crates/neoflow-mcp/src`
-- `crates/neoflow-mcp/tests`
+- `crates/neoflow-cli/tests/mcp.rs`
 - `apps/desktop/src`
 - `apps/desktop/src-tauri/src/main.rs`
 - `docs/CURRENT.md`
