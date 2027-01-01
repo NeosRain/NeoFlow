@@ -1,0 +1,22 @@
+.ph.ad { height:100%; padding-bottom:2px; max-width:1500px; }
+.ad .ph-row select {max-width:32%}
+.ad-body { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 294px; gap:16px; }
+.ad-stage { min-height:0; background:#151c24; color:#f6f9fc; border-radius:16px; display:flex; align-items:center; justify-content:center; text-align:center; }
+.ad-stage { position:relative; }
+.ad-stage .ad-pop { color:var(--fg); }
+.ad-stage > div { padding:22px; }
+.ad-pop { display:grid; width:235px; position:absolute; padding:12px; gap:9px; border:1px solid var(--line); background:var(--surface); border-radius:12px; box-shadow:0 6px 22px #0004; }
+.ad-send { display:grid; gap:8px; padding-block:8px; border-block:1px solid var(--line); }
+.ad .ad-send select {max-width:100%}
+.ad .ad-send .ph-row select {flex:1}
+.ad aside .ph-row {gap:5px}
+.shell .ad aside .ph-row button {padding-inline:8px}
+.ad-stage svg { width:54px; height:54px; margin-bottom:14px; color:#6ad9c2; }
+.ad-stage p { margin-top:12px; color:#bbc6ce; }
+.ad-stage canvas { max-height:100%; max-width:100%; touch-action:none; }
+.ad aside { overflow:auto; gap:12px; }
+.ad aside > * {flex-shrink:0}
+.ad textarea { padding:10px; resize:vertical; border:1px solid var(--line2); border-radius:8px; background:var(--input); color:var(--fg); }
+.ad small { white-space:pre-line; }
+.shell .ad .ad-record { display:block; text-overflow:ellipsis; overflow:hidden; text-align:left; height:54px; }
+@media(width<950px){.ad-body{grid-template-columns:minmax(0,1fr) 265px;gap:10px}.ad aside{padding:12px}.ad .ph-row{gap:6px}}
