@@ -218,3 +218,87 @@ fn 拒绝越界和过期写入() {
     assert_eq!(projects::load(&h).unwrap().projects.len(), 1);
     assert!(!tmp.path().join("projects/乙").exists());
 }
+
+#[test]
+fn 一句话开工和排期一起提交() {
+    // 场景：从首页设目标，排期成功同步默认验收，满额则不留下半次修改（issue #031）
+    let tmp = tempfile::tempdir().unwrap();
+    let h = Home::new(tmp.path());
+    change(&h, create("甲", json!([]))).unwrap();
+    change(&h, create("乙", json!([]))).unwrap();
+    change(&h, json!({"action":"limit","limit":1})).unwrap();
+    let start =
+        |id: &str, goal: &str| change(&h, json!({"action":"start","project":id,"goal":goal}));
+    let board = start("p1", "修复重复提醒").unwrap();
+    let p = &board.projects[0];
+    assert_eq!(p.id, "p1");
+    assert_eq!(p.stage, projects::Stage::Active);
+    assert_eq!(p.acceptance, "修复重复提醒");
+    assert!(start("p2", "不应保存").is_err());
+    assert!(start("p1", " ").is_err());
+    let saved = projects::load(&h).unwrap();
+    assert_eq!(saved.revision, board.revision);
+    assert_eq!(saved.projects[1].goal, "收到通知");
+    change(&h, json!({"action":"update","project":"p1","goal":"修复重复提醒","acceptance":"一天只响一次","later":"下轮","agent":"AI","blocker":"","steps":["构建","验收"],"resources":[]})).unwrap();
+    change(&h, json!({"action":"advance","project":"p1","step":0})).unwrap();
+    let board = start("p1", "完成验收").unwrap();
+    let p = &board.projects[0];
+    assert_eq!(p.acceptance, "一天只响一次");
+    assert_eq!(p.goal, "完成验收");
+    assert_eq!(p.completed, 1);
+    assert_eq!(p.later, "下轮");
+    change(
+        &h,
+        json!({"action":"move","project":"p1","stage":"archived"}),
+    )
+    .unwrap();
+    assert!(start("p1", "恢复").is_err());
+}
+
+#[test]
+fn 只看登记仓库最近提交() {
+    // 场景：已有工程显示本地提交，普通子目录不继承上级仓库，缺失目录独立报错（issue #031）
+    let tmp = tempfile::tempdir().unwrap();
+    let h = Home::new(tmp.path());
+    let board = change(&h, create("甲", json!([]))).unwrap();
+    let p = &board.projects[0];
+    let git = |args: &[&str]| {
+        let result = std::process::Command::new("git")
+            .current_dir(&p.path)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", tmp.path().join("no-user-config"))
+            .env("GIT_COMMITTER_DATE", "2026-12-31T12:00:00+0800")
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.org",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{:?}", result.status);
+    };
+    git(&["init"]);
+    assert_eq!(p.latest_commit().unwrap(), None);
+    git(&["commit", "--allow-empty", "-m", "第一版"]);
+    git(&["commit", "--allow-empty", "-m", "修复提醒"]);
+    assert_eq!(
+        p.latest_commit().unwrap().as_deref(),
+        Some("2026-12-31 修复提醒")
+    );
+    let dir = p.path.join("子目录");
+    fs::create_dir(&dir).unwrap();
+    let mut sub = create("乙", json!([]));
+    sub["path"] = json!(dir);
+    let saved = change(&h, sub).unwrap();
+    assert_eq!(saved.projects[0].latest_commit().unwrap(), None);
+    fs::remove_dir(&dir).unwrap();
+    assert!(saved.projects[0].latest_commit().is_err());
+    assert_eq!(
+        saved.projects[1].latest_commit().unwrap().as_deref(),
+        Some("2026-12-31 修复提醒")
+    );
+}

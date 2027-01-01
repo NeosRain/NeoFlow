@@ -132,6 +132,10 @@ pub enum Edit {
         steps: Vec<String>,
         resources: Vec<String>,
     },
+    Start {
+        project: String,
+        goal: String,
+    },
     Move {
         project: String,
         stage: Stage,
@@ -209,6 +213,68 @@ impl Resource {
                 Ok(path.to_string_lossy().into_owned())
             }
         }
+    }
+}
+
+impl Project {
+    /// 仅展示登记目录自身的本地提交，不推算工作流进度。
+    pub fn latest_commit(&self) -> Result<Option<String>> {
+        if !registry::checked_child(&self.path)?.is_some_and(|m| m.is_dir()) {
+            return Err(invalid(&self.path, "项目目录不可用"));
+        }
+        if registry::checked_child(&self.path.join(".git"))?.is_none() {
+            return Ok(None);
+        }
+        let mut git = std::process::Command::new("git");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            git.creation_flags(0x08000000);
+        }
+        // 防止从启动 NeoFlow 的仓库继承索引、对象库或临时配置。
+        for (key, _) in std::env::vars_os() {
+            if key
+                .to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("GIT_")
+            {
+                git.env_remove(key);
+            }
+        }
+        let result = git
+            .arg("-C")
+            .arg(&self.path)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args([
+                "--no-pager",
+                "--no-optional-locks",
+                "--no-lazy-fetch",
+                "--git-dir=.git",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "log",
+                "-1",
+                "--no-show-signature",
+                "--no-notes",
+                "--no-patch",
+                "--format=%cs %s",
+                "--ignore-missing",
+                "HEAD",
+                "--",
+            ])
+            .output()
+            .map_err(|e| invalid(&self.path, format!("无法启动 Git：{e}")))?;
+        if !result.status.success() {
+            return Err(invalid(
+                &self.path,
+                "无法读取本地 Git 提交，请检查仓库和 Git 版本",
+            ));
+        }
+        let subject = String::from_utf8_lossy(&result.stdout);
+        let text = subject.trim();
+        Ok((!text.is_empty()).then(|| text.chars().take(200).collect()))
     }
 }
 
@@ -441,6 +507,28 @@ impl Board {
                 p.blocker = blocker;
                 p.steps = steps;
                 p.resources = resources;
+            }
+            Edit::Start { project, goal } => {
+                line(root, &goal, 200)?;
+                let i = self.index(root, &project)?;
+                let p = &mut self.projects[i];
+                if !matches!(p.stage, Stage::Later | Stage::Active) || p.completed >= p.steps.len()
+                {
+                    return Err(invalid(root, "请先在看板恢复项目或添加下一步"));
+                }
+                if p.acceptance == p.goal {
+                    p.acceptance.clone_from(&goal);
+                }
+                p.goal = goal;
+                if p.stage == Stage::Later {
+                    return self.apply(
+                        home,
+                        Edit::Move {
+                            project,
+                            stage: Stage::Active,
+                        },
+                    );
+                }
             }
             Edit::Move { project, stage } => {
                 let i = self.index(root, &project)?;
