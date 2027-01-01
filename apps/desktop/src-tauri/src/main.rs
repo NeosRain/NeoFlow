@@ -6,7 +6,7 @@ mod tray;
 
 use api::SourceLocation;
 use neoflow_core::{
-    action, activity, catalog, folders,
+    action, activity, android, catalog, folders,
     home::Home,
     hotkeys,
     install::InstallOptions,
@@ -45,6 +45,44 @@ async fn open_project(home: State<'_, Home>, id: String) -> Result<(), String> {
         tauri_plugin_opener::open_path(&dir, None::<&str>).map_err(|e| e.to_string())
     })
     .await
+}
+
+#[tauri::command]
+async fn android_agent(
+    home: State<'_, Home>,
+    project: String,
+    platform: android::Platform,
+    delivery: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    blocking(home, move |h| {
+        android::agent(h, project, platform, delivery)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn android_devices(home: State<'_, Home>) -> Result<Vec<android::Device>, String> {
+    blocking(home, |_| android::devices()).await
+}
+
+#[tauri::command]
+async fn android_frame(
+    home: State<'_, Home>,
+    target: android::Target,
+) -> Result<tauri::ipc::Response, String> {
+    blocking(home, move |_| {
+        android::frame(target).map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn android_input(
+    home: State<'_, Home>,
+    target: android::Target,
+    action: android::Input,
+) -> Result<(), String> {
+    blocking(home, move |_| android::input(target, action)).await
 }
 
 #[tauri::command]
@@ -858,6 +896,10 @@ pub fn main() {
             set_category,
             set_tags,
             open_project,
+            android_devices,
+            android_agent,
+            android_frame,
+            android_input,
             project_board,
             project_commits,
             edit_projects,

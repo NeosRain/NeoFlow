@@ -10,7 +10,7 @@ import { parseValue, validBackupKeep } from "./model/settings";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  Home20Regular, Board20Regular, Box20Regular,
+  Home20Regular, Board20Regular, Box20Regular, Phone20Regular,
   Add20Regular, Bot20Regular, ChatMultiple20Regular, CompassNorthwest20Regular, FolderAdd20Regular,
   Tag16Regular, Keyboard20Regular, Library20Regular, Search16Regular, Settings20Regular,
 } from "@fluentui/react-icons";
@@ -33,9 +33,10 @@ import { resultMessage, updateTarget, type UpdateReport, type UpdateResult } fro
 import { t } from "./i18n";
 import "./style.css";
 import { ProjectHub } from "./ProjectHub";
+import { AndroidDesk } from "./AndroidDesk";
 
 const pages = { home: Home20Regular, library: Library20Regular, projects: Board20Regular,
-  messages: ChatMultiple20Regular, resources: Box20Regular, discover: CompassNorthwest20Regular, hotkeys: Keyboard20Regular,
+  messages: ChatMultiple20Regular, resources: Box20Regular, android: Phone20Regular, discover: CompassNorthwest20Regular, hotkeys: Keyboard20Regular,
   agent: Bot20Regular, settings: Settings20Regular };
 type Page = keyof typeof pages;
 type ListView = { apps: AppView[]; errors: { folder: string; reason: string }[] };
@@ -417,7 +418,10 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
       <Activity mode={page === "messages" ? "visible" : "hidden"}>
         <Messages notify={notify}/>
       </Activity>
-      {page === "messages" ? null : page === "home" || page === "projects" || page === "resources" ?
+      <Activity mode={page === "android" ? "visible" : "hidden"}>
+        <AndroidDesk focus={hubFocus} notify={notify}/>
+      </Activity>
+      {page === "messages" || page === "android" ? null : page === "home" || page === "projects" || page === "resources" ?
         <ProjectHub key={page + ":" + hubFocus} page={page} focus={hubFocus} apps={apps} error={error}
           act={act} busy={busy} notify={notify}
           navigate={(target, focus = "") => {

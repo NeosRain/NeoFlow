@@ -7,6 +7,7 @@
 | 消息中心 | 单机器人、QQ 内发「帮助」看教程、Codex 与 CC Desk 会话按项目分类、运行中筛选和编号直发、专用 MCP、原生题号复核、脚本进度与通知、被动长测与故障核对 | [接入说明](messages.md) |
 | 开发项目 | 首页看最近提交、查进度、填目标复制给 AI，支持排期看板、想法、关联画板、归档合并、工作流模板和本机进度 | [项目与资源](projects.md) |
 | 资源库 | 本机 Skill、环境、组件、软件引用和共享设备队列，使用方确认归还 | 桌面、CLI 与 MCP 共享根目录 |
+| 安卓工作台 | 从项目详情选授权设备，点击滑动，Ctrl + Shift + S 冻结画面后框选批注，复制或选同目录会话发送 | 需要 PATH 中的 adb。直发用 Node.js 24 和 Codex 或 CC Desk，标注图保存在本机 android-feedback，发送内容包括本机图片路径。 |
 | CLI | dev / project / message / list / info / register / uninstall / run / open / stop / install / update / check / mcp / version | 支持 --json |
 | MCP | `neoflow mcp`（stdio），40 个工具，写操作记入 `activity.jsonl`；不经手 key、不开放不可逆操作 | 含 list_projects、borrow_device、release_device |
 | 桌面界面 | 方案 B「列表+常驻详情」、详情页可折叠分组、打开界面、深浅色、自绘标题栏、托盘中枢、API 连接、迁移、分类、项目文件夹、Agent 动态、发现页 | 单实例。「我的软件」底部可新建文件夹并批量收纳软件 |

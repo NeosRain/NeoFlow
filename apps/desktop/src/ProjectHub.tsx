@@ -37,7 +37,7 @@ type Props = {
   busy: Record<string, string>;
   error: string;
   notify: (s: string) => void;
-  navigate: (target: Page | "library" | "messages", focus?: string) => void;
+  navigate: (target: Page | "library" | "messages" | "android", focus?: string) => void;
 };
 export type Hub = Props & {
   board: Board;
@@ -606,6 +606,7 @@ function ProjectDetail({
           ‹ 返回
         </button>
         <h1>{p.name}</h1>
+        <button onClick={()=>navigate("android",p.id)}><Phone20Regular/>安卓工作台</button>
         <button className="ph-end" onClick={change}>
           编辑项目
         </button>

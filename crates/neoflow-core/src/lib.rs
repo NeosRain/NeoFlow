@@ -3,6 +3,7 @@
 
 pub mod action;
 pub mod activity;
+pub mod android;
 pub mod api;
 pub mod backup;
 pub mod catalog;

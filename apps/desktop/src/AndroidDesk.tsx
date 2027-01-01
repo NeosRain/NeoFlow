@@ -1,0 +1,486 @@
+import { useState, useEffect, useRef, type PointerEvent } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Phone20Regular, Camera20Regular } from "@fluentui/react-icons";
+import { poll } from "./poll";
+import { point, feedback, paint, type Point, type Source, type Mark } from "./model/android";
+import type { Board } from "./model/projects";
+import { AndroidSend } from "./AndroidSend";
+import { annotatedText, changeProject } from "./model/android";
+import "./android.css";
+
+type Device = { serial: string; transport: number; model: string; state: string };
+type Shot = {
+  id: string;
+  projectId: string;
+  source: Source;
+  base: HTMLCanvasElement;
+  marks: Mark[];
+  note: string;
+};
+type Props = { notify: (text: string) => void; focus: string };
+const key = (d: Device) => d.serial + ":" + d.transport;
+const available = (d: Device) => d.state === "device" && d.transport > 0;
+
+export function AndroidDesk({ focus, notify }: Props) {
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [board, setBoard] = useState<Board>();
+  const [project, setProject] = useState("");
+  const [selected, select] = useState("");
+  const [error, setError] = useState("");
+  const [refresh, reload] = useState(0);
+  const [shot, freeze] = useState<Shot>();
+  const [history, save] = useState<Shot[]>([]);
+  const [ready, setReady] = useState(false);
+  const [failure, fail] = useState("");
+  const [tool, setTool] = useState<Mark["kind"]>("圈选");
+  const [region, setRegion] = useState<{ mark: Mark; x: number; y: number }>();
+  const [label, setLabel] = useState("");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const drag = useRef<{ start: Point; time: number; id: number } | undefined>(undefined);
+  const device = devices.find((d) => key(d) === selected && available(d));
+  const projects = board?.projects.filter((p) => p.stage !== "archived") ?? [];
+  const name = projects.find((p) => p.id === project)?.name ?? "临时调试";
+  useEffect(() => {
+    if (!focus || focus === project) return;
+    const next = changeProject(focus, shot, history);
+    save(next.history);
+    freeze(next.shot);
+    setProject(focus);
+    setRegion(undefined);
+    setText("");
+    setLabel("");
+  }, [focus]);
+  useEffect(() => {
+    let live = true;
+    const stop = poll(async () => {
+      const [list, data] = await Promise.allSettled([
+        invoke<Device[]>("android_devices"),
+        invoke<Board>("project_board"),
+      ]);
+      if (!live) return;
+      const rows = list.status === "fulfilled" ? list.value : [];
+      setDevices(rows);
+      if (data.status === "fulfilled") setBoard(data.value);
+      setError([list, data].flatMap((r) => (r.status === "rejected" ? [String(r.reason)] : [])).join(" · "));
+      if (selected && !rows.some((d) => key(d) === selected && available(d))) {
+        select("");
+        setReady(false);
+        fail("设备连接已变化，请重新选择。");
+      }
+      return 3000;
+    });
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [refresh, selected]);
+
+  useEffect(() => {
+    const el = canvas.current!;
+    drag.current = undefined;
+    if (shot) {
+      el.width = shot.source.width;
+      el.height = shot.source.height;
+      paint(el, shot.base, shot.marks);
+      return;
+    }
+    setReady(false);
+    el.width = 1;
+    el.height = 1;
+    if (!device) return;
+    let live = true;
+    const stop = poll(async () => {
+      try {
+        const bytes = await invoke<ArrayBuffer>("android_frame", { target: device });
+        if (!live) return;
+        const frame = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        if (live) {
+          if (el.width !== frame.width || el.height !== frame.height) {
+            drag.current = undefined;
+            el.width = frame.width;
+            el.height = frame.height;
+          }
+          el.getContext("2d")!.drawImage(frame, 0, 0);
+          setReady(true);
+        }
+        frame.close();
+      } catch (e) {
+        if (live) {
+          fail(String(e));
+          select("");
+          setReady(false);
+        }
+        return;
+      }
+      return 160;
+    });
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [device && key(device), shot]);
+
+  function capture() {
+    const el = canvas.current;
+    if (!el || !device || !ready || shot) return;
+    const base = document.createElement("canvas");
+    base.width = el.width;
+    base.height = el.height;
+    base.getContext("2d")!.drawImage(el, 0, 0);
+    freeze({
+      id: crypto.randomUUID(),
+      projectId: project,
+      base,
+      source: {
+        project: name,
+        serial: device.serial,
+        model: device.model || "Android",
+        time: new Date().toLocaleString(),
+        width: el.width,
+        height: el.height,
+        version: "",
+      },
+      marks: [],
+      note: "",
+    });
+    setTool("框选");
+    setLabel("");
+  }
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (e.ctrlKey && e.shiftKey && e.code === "KeyS") {
+        e.preventDefault();
+        capture();
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  });
+  async function send(action: Record<string, unknown>) {
+    if (!device || !ready || busy || shot) return;
+    setBusy(true);
+    try {
+      await invoke("android_input", { target: device, action });
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function position(e: PointerEvent<HTMLCanvasElement>) {
+    const el = e.currentTarget;
+    return point(el.getBoundingClientRect(), el.width, el.height, e.clientX, e.clientY);
+  }
+  function gesture(e: PointerEvent<HTMLCanvasElement>, finish: boolean) {
+    const current = drag.current;
+    if (!current || current.id !== e.pointerId) return;
+    const { start, time } = current;
+    const end = position(e);
+    if (finish) drag.current = undefined;
+    if (shot) {
+      const mark = { kind: tool, start, end, text: tool === "文字" ? label : "" };
+      const marks = [...shot.marks, mark];
+      paint(e.currentTarget, shot.base, marks);
+      if (finish && tool === "框选") {
+        const bounds = e.currentTarget.parentElement!.getBoundingClientRect();
+        if (Math.abs(start.x - end.x) < 4 || Math.abs(start.y - end.y) < 4) {
+          paint(e.currentTarget, shot.base, shot.marks);
+          notify("拖出一个矩形，再写批注");
+          return;
+        }
+        setRegion({
+          mark,
+          x: Math.max(5, Math.min(bounds.width - 242, e.clientX - bounds.left)),
+          y: Math.max(5, Math.min(bounds.height - 136, e.clientY - bounds.top + 10)),
+        });
+      } else if (finish) freeze({ ...shot, marks });
+    } else if (finish) {
+      const ms = Math.round(performance.now() - time);
+      const tap = Math.hypot(start.x - end.x, start.y - end.y) < 12 && ms < 500;
+      void send(
+        tap
+          ? { kind: "tap", ...start }
+          : { kind: "swipe", ...start, end_x: end.x, end_y: end.y, ms: Math.min(ms, 2000) },
+      );
+    }
+  }
+  async function output(mode: "图文" | "文字" | "保存") {
+    if (!shot) return;
+    const description = feedback(shot.source, annotatedText(shot.note, shot.marks));
+    try {
+      if (mode === "文字") await navigator.clipboard.writeText(description);
+      else {
+        const png = await new Promise<Blob>((resolve, reject) =>
+          canvas.current!.toBlob((b) => (b ? resolve(b) : reject(Error("截图编码失败")))),
+        );
+        if (mode === "保存") {
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(png);
+          link.download = "NeoFlow-" + Date.now() + ".png";
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        } else {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              "image/png": png,
+              "text/plain": new Blob([description], { type: "text/plain" }),
+            }),
+          ]);
+        }
+      }
+      notify(
+        mode === "保存"
+          ? "已请求保存 PNG"
+          : mode === "文字"
+            ? "已复制反馈文字"
+            : "已复制图文。若只粘贴出图片，可再复制文字。",
+      );
+    } catch (e) {
+      notify("导出失败，请尝试保存图片或手动复制文字。" + String(e));
+    }
+  }
+  function resume() {
+    save(changeProject(null, shot, history).history);
+    setRegion(undefined);
+    setReady(false);
+    freeze(undefined);
+  }
+  const disabled = !ready || busy;
+  return (
+    <div className="ph ph-stack ad">
+      <div className="ph-row">
+        <h1>安卓工作台</h1>
+        <select
+          aria-label="目标项目"
+          value={project}
+          disabled={!!shot}
+          onChange={(e) => {
+            setText("");
+            setProject(e.target.value);
+          }}
+        >
+          <option value="">临时调试</option>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="调试设备"
+          value={selected}
+          disabled={!!shot || busy}
+          onChange={(e) => {
+            setReady(false);
+            select(e.target.value);
+            fail("");
+          }}
+        >
+          <option value="">选择设备（{devices.length}）</option>
+          {devices.map((d) => (
+            <option key={key(d)} value={key(d)} disabled={!available(d)}>
+              {d.model} · {d.serial}
+              {available(d) ? "" : d.state === "unauthorized" ? " · 待授权" : " · 离线"}
+            </option>
+          ))}
+        </select>
+        <button onClick={() => reload((n) => n + 1)}>刷新</button>
+      </div>
+      {(error || failure) && <p role="alert">{error || failure}</p>}
+      <div className="ad-body">
+        <div className="ad-stage">
+          <canvas
+            ref={canvas}
+            aria-label="安卓画面"
+            style={{ display: shot || ready ? "block" : "none", cursor: shot ? "crosshair" : "pointer" }}
+            onPointerDown={(e) => {
+              if (region || !e.isPrimary || e.button !== 0 || (!shot && disabled)) return;
+              if (shot && tool === "文字" && !label.trim()) {
+                notify("先输入标注文字");
+                return;
+              }
+              e.currentTarget.setPointerCapture(e.pointerId);
+              drag.current = { start: position(e), time: performance.now(), id: e.pointerId };
+            }}
+            onPointerMove={(e) => gesture(e, false)}
+            onPointerUp={(e) => gesture(e, true)}
+            onPointerCancel={(e) => {
+              drag.current = undefined;
+              if (shot) paint(e.currentTarget, shot.base, shot.marks);
+            }}
+          />
+          {region && shot && (
+            <form
+              className="ad-pop"
+              style={{ left: region.x, top: region.y }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setRegion(undefined);
+                  paint(canvas.current!, shot.base, shot.marks);
+                }
+              }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const value = String(new FormData(e.currentTarget).get("comment")).trim();
+                if (!value) return;
+                freeze({ ...shot, marks: [...shot.marks, { ...region.mark, text: value }] });
+                setRegion(undefined);
+              }}
+            >
+              <input
+                autoFocus
+                required
+                maxLength={180}
+                name="comment"
+                aria-label="区域批注"
+                placeholder="这个区域要怎么改？"
+              />
+              <div className="ph-row">
+                <button className="primary">添加批注</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegion(undefined);
+                    paint(canvas.current!, shot.base, shot.marks);
+                  }}
+                >
+                  取消
+                </button>
+              </div>
+            </form>
+          )}
+          {!shot && !ready && (
+            <div>
+              <Phone20Regular />
+              <h2>
+                {device ? "正在读取画面…" : devices.some(available) ? "选择一台设备开始" : "等待设备连接"}
+              </h2>
+              <p>通过 USB 或无线 ADB 连接，在安卓设备上允许调试。</p>
+            </div>
+          )}
+        </div>
+        <aside inert={!!region} className="ph-box ph-stack">
+          {!shot ? (
+            <>
+              <h2>{device?.model || "设备调试"}</h2>
+              <small>{ready ? device?.serial + " · 连续截图预览" : "选择设备后可点击、长按和滑动"}</small>
+              <button className="primary" disabled={!ready} onClick={capture}>
+                <Camera20Regular /> 框选批注　Ctrl + Shift + S
+              </button>
+              <div className="ph-row">
+                <button disabled={disabled} onClick={() => send({ kind: "back" })}>
+                  返回
+                </button>
+                <button disabled={disabled} onClick={() => send({ kind: "home" })}>
+                  桌面
+                </button>
+                <button disabled={disabled} onClick={() => send({ kind: "enter" })}>
+                  回车
+                </button>
+                <button disabled={disabled} onClick={() => send({ kind: "delete" })}>
+                  退格
+                </button>
+              </div>
+              <form
+                className="ph-row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void send({ kind: "text", text });
+                }}
+              >
+                <input
+                  className="ph-grow"
+                  aria-label="输入到设备"
+                  maxLength={200}
+                  value={text}
+                  placeholder="英文或数字"
+                  onChange={(e) => setText(e.target.value)}
+                />
+                <button disabled={disabled || !text}>输入</button>
+              </form>
+              <strong>本次反馈 · {name}</strong>
+              {!history.some((s) => s.projectId === project) && (
+                <small>截图后画圈、写备注，再复制到项目会话。最近 6 张保留到退出。</small>
+              )}
+              {history
+                .filter((s) => s.projectId === project)
+                .map((s) => (
+                  <button className="ad-record" key={s.id} onClick={() => freeze(s)}>
+                    {s.note || s.source.model}
+                    <small>{s.source.time}</small>
+                  </button>
+                ))}
+            </>
+          ) : (
+            <>
+              <div className="ph-row">
+                <h2>截图标注</h2>
+                <button onClick={resume}>完成并返回</button>
+              </div>
+              <small>{feedback(shot.source, "")}</small>
+              <div className="ph-row">
+                {(["框选", "圈选", "箭头", "文字"] as const).map((k) => (
+                  <button key={k} aria-pressed={tool === k} onClick={() => setTool(k)}>
+                    {k}
+                  </button>
+                ))}
+                <button
+                  disabled={!shot.marks.length}
+                  onClick={() => freeze({ ...shot, marks: shot.marks.slice(0, -1) })}
+                >
+                  撤销
+                </button>
+              </div>
+              {tool === "框选" && <small>在画面上拖出矩形，直接写批注。按 Enter 添加。</small>}
+              {shot.marks
+                .filter((m) => m.kind === "框选")
+                .map((m, i) => (
+                  <small key={i}>
+                    {i + 1} · {m.text}
+                  </small>
+                ))}
+              {tool === "文字" && (
+                <input
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="输入文字后点击画面"
+                />
+              )}
+              <input
+                placeholder="应用版本（可选）"
+                value={shot.source.version}
+                onChange={(e) => freeze({ ...shot, source: { ...shot.source, version: e.target.value } })}
+              />
+              <textarea
+                rows={3}
+                placeholder="哪里有问题？希望怎么改？"
+                value={shot.note}
+                onChange={(e) => freeze({ ...shot, note: e.target.value })}
+              />
+              {shot.projectId ? (
+                <AndroidSend
+                  key={shot.id}
+                  project={shot.projectId}
+                  notify={notify}
+                  description={feedback(shot.source, annotatedText(shot.note, shot.marks))}
+                  image={() => canvas.current!.toDataURL().split(",")[1]}
+                />
+              ) : (
+                <small>如需直发，请先选择项目再截图。</small>
+              )}
+              <button className="primary" onClick={() => output("图文")}>
+                复制图文反馈
+              </button>
+              <div className="ph-row">
+                <button onClick={() => output("文字")}>复制文字</button>
+                <button onClick={() => output("保存")}>保存 PNG</button>
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}
