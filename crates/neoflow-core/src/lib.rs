@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod check;
 #[cfg(test)]
 mod fixtures;
+pub mod folders;
 pub mod guide;
 pub mod home;
 pub mod hotkeys;

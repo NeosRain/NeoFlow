@@ -10,7 +10,7 @@ import { parseValue, validBackupKeep } from "./model/settings";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  Add20Regular, Bot20Regular, ChatMultiple20Regular, CompassNorthwest20Regular,
+  Add20Regular, Bot20Regular, ChatMultiple20Regular, CompassNorthwest20Regular, FolderAdd20Regular,
   Tag16Regular, Keyboard20Regular, Library20Regular, Search16Regular, Settings20Regular,
 } from "@fluentui/react-icons";
 import { decide, type Link } from "./model/link";
@@ -21,12 +21,13 @@ import { Messages } from "./Messages";
 import { Hotkeys } from "./Hotkeys";
 import { ApiConnections } from "./ApiConnections";
 import { AddDialog } from "./AddDialog";
+import { FolderDialog, FolderHeader, useLibraryFolders } from "./LibraryFolders";
 import { Teardown } from "./Migration";
 import { Detail, Icon, type Action } from "./Detail";
 import { SettingsSync } from "./SettingsRows";
 import { SearchResults, useSearchSettings } from "./SearchResults";
 import { changeQuery, choose, searchLibrary, type SearchState } from "./model/search";
-import { iconButtonProps, listStatus, type AppView } from "./model/apps";
+import { iconButtonProps, listStatus, type AppView, type LibraryFolder } from "./model/apps";
 import { resultMessage, updateTarget, type UpdateReport, type UpdateResult } from "./model/updates";
 import { t } from "./i18n";
 import "./style.css";
@@ -216,6 +217,8 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
   const [activityApp, setActivityApp] = useState("");
   const [page, setPage] = useState<Page>("library");
   const categories = prefs?.categories ?? [];
+  const library = useLibraryFolders();
+  const [editingFolder, setEditingFolder] = useState<LibraryFolder | "new">();
   const [byTags, setByTags] = useState(false);
   const [search, setSearch] = useState<SearchState>({ query: "", current: null });
   const { query, current } = search;
@@ -385,7 +388,7 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
   const apps = view?.apps ?? [];
   const searching = !!query.trim();
   const settings = useSearchSettings(apps, searching && page === "library", revision);
-  const results = searchLibrary(apps, settings.data, search, categories, byTags);
+  const results = searchLibrary(apps, settings.data, search, categories, byTags, library.folders);
   const { groups, selected, counts, kind, total } = results;
   useEffect(() => {
     if (view && prefs && page === "library" && !searching && current !== selected) select(selected);
@@ -438,30 +441,41 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
           </div>
           <div className="groups">
             {loadError && <p role="alert">{loadError}</p>}
+            {library.error && <p role="alert">{library.error}</p>}
             {error && <p role="alert">{error}</p>}
             {view?.errors.map(({ folder, reason }) => <p role="alert" key={folder}>{folder} · {reason}</p>)}
             {total > 0 && <button className="item" aria-current={kind === "all"} onClick={() => pick(null)}>
               <span className="icon all-results" aria-hidden><Search16Regular/></span>
               <span className="summary"><strong>{t("allResults")}</strong><small>{results.summary}</small></span>
             </button>}
-            {groups.map(({ tag, apps }, i) => <section key={i + tag}>
-              {!total && <h3>{tag}</h3>}
-              {apps.map(app => <button key={app.id} className="item" aria-current={selected === app.id}
-                onClick={() => pick(app.id)} title={app.name}>
-                <Icon app={app}/>
-                <span className="summary">
-                  <strong>{app.name}</strong>
-                  {counts.has(app.id) ? <small>{t("matchCount").replace("{n}", String(counts.get(app.id)))}</small>
-                    : <small className={app.running ? "running" : undefined}>{listStatus(app)}</small>}
-                </span>
-                {app.source === "github-release" && updateTarget(report?.apps ?? [], app.id, app.version) &&
-                  <Badge size="small" appearance="tint" color="brand">{t("updateAvailable")}</Badge>}
-              </button>)}
-            </section>)}
+            {groups.map(({ tag, apps, folder }, i) => {
+              const expanded = !folder || !library.collapsed.has(tag);
+              return <section key={folder ? "folder:" + tag : i + tag} className={folder ? "library-folder" : undefined}>
+                {folder ? <FolderHeader name={tag} count={apps.length} expanded={expanded}
+                  disabled={library.disabled} toggle={() => library.collapse(tag, expanded)}
+                  manage={() => setEditingFolder(folder)}/> : !total && <h3>{tag}</h3>}
+                {expanded && apps.map(app => <button key={app.id} className="item" aria-current={selected === app.id}
+                  onClick={() => pick(app.id)} title={app.name}>
+                  <Icon app={app}/>
+                  <span className="summary">
+                    <strong>{app.name}</strong>
+                    {counts.has(app.id) ? <small>{t("matchCount").replace("{n}", String(counts.get(app.id)))}</small>
+                      : <small className={app.running ? "running" : undefined}>{listStatus(app)}</small>}
+                  </span>
+                  {app.source === "github-release" && updateTarget(report?.apps ?? [], app.id, app.version) &&
+                    <Badge size="small" appearance="tint" color="brand">{t("updateAvailable")}</Badge>}
+                </button>)}
+              </section>;
+            })}
             {!total && kind === "detail" && results.errors.map(({ app, message }) =>
               <p key={app.id} role="alert">{app.name} · {message}</p>)}
           </div>
-          <button onClick={() => setAdding(true)}><Add20Regular/>{t("add")}</button>
+          <div className="library-actions">
+            <button onClick={() => setAdding(true)}><Add20Regular/>{t("add")}</button>
+            <button disabled={!view || library.disabled} onClick={() => setEditingFolder("new")}>
+              <FolderAdd20Regular/>{t("newFolder")}
+            </button>
+          </div>
         </div>
         <SettingsSync value={settings.sync}>
           {kind === "all" || kind === "matches" || (kind === "empty" && results.errors.length > 0) ?
@@ -469,7 +483,7 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
               takeover={takeover} setTakeover={setTakeover}
               pending={settings.pending} restart={app => act(app, "restart")}/>
             : kind === "detail" && selected ?
-              <Detail updates={report?.apps ?? []} showActivity={() => { setActivityApp(selected); setPage("agent"); }}
+              <Detail library={library} updates={report?.apps ?? []} showActivity={() => { setActivityApp(selected); setPage("agent"); }}
                 takeover={takeover} setTakeover={setTakeover} categories={categories} changed={() => refresh(n => n + 1)}
                 key={selected} id={selected} act={act} running={apps.find(app => app.id === selected)?.running}
                 opening={busy[selected] === "open_ui"} revision={revision} busy={selected in busy} notify={notify}/>
@@ -482,6 +496,13 @@ export function App({ prefs, setPrefs, themeError }: Preferences & { themeError:
       applied={(id, message) => {
         setQuery(""); setView(undefined); select(id); setPage("library");
         refresh(n => n + 1); notify(message);
+      }}/>}
+    {editingFolder && <FolderDialog apps={apps} library={library}
+      folder={editingFolder === "new" ? undefined : editingFolder}
+      close={() => setEditingFolder(undefined)} saved={() => {
+        setEditingFolder(undefined);
+        setByTags(false);
+        setQuery("");
       }}/>}
     {adding && <AddDialog close={added => {
       setAdding(false);

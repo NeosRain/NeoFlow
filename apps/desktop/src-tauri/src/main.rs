@@ -6,7 +6,7 @@ mod tray;
 
 use api::SourceLocation;
 use neoflow_core::{
-    action, activity, catalog,
+    action, activity, catalog, folders,
     home::Home,
     hotkeys,
     install::InstallOptions,
@@ -564,6 +564,22 @@ async fn set_tags(home: State<'_, Home>, id: String, tags: Vec<String>) -> Resul
     .await
 }
 #[tauri::command]
+async fn get_folders(home: State<'_, Home>) -> Result<Vec<folders::Folder>, String> {
+    blocking(home, |h| folders::load(h).map_err(|e| e.to_string())).await
+}
+
+#[tauri::command]
+async fn edit_folders(
+    home: State<'_, Home>,
+    change: folders::Edit,
+) -> Result<Vec<folders::Folder>, String> {
+    blocking(home, move |h| {
+        folders::edit(h, change).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn edit_categories(
     home: State<'_, Home>,
     action: String,
@@ -754,6 +770,8 @@ pub fn main() {
             set_theme,
             set_category,
             set_tags,
+            get_folders,
+            edit_folders,
             edit_categories,
             open_homepage,
             open_ui,
