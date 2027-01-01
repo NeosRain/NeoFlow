@@ -5,7 +5,7 @@ import { poll } from "./poll";
 import { point, feedback, paint, type Point, type Source, type Mark } from "./model/android";
 import type { Board } from "./model/projects";
 import { AndroidSend } from "./AndroidSend";
-import { annotatedText, changeProject } from "./model/android";
+import { annotatedText, changeProject, regionBounds } from "./model/android";
 import "./android.css";
 
 type Device = { serial: string; transport: number; model: string; state: string };
@@ -33,12 +33,12 @@ export function AndroidDesk({ focus, notify }: Props) {
   const [ready, setReady] = useState(false);
   const [failure, fail] = useState("");
   const [tool, setTool] = useState<Mark["kind"]>("圈选");
-  const [region, setRegion] = useState<{ mark: Mark; x: number; y: number }>();
+  const [region, setRegion] = useState<{ mark: Mark; x: number; y: number; quick: boolean }>();
   const [label, setLabel] = useState("");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const drag = useRef<{ start: Point; time: number; id: number } | undefined>(undefined);
+  const drag = useRef<{ start: Point; time: number; id: number; quick: boolean } | undefined>(undefined);
   const device = devices.find((d) => key(d) === selected && available(d));
   const projects = board?.projects.filter((p) => p.stage !== "archived") ?? [];
   const name = projects.find((p) => p.id === project)?.name ?? "临时调试";
@@ -79,7 +79,8 @@ export function AndroidDesk({ focus, notify }: Props) {
 
   useEffect(() => {
     const el = canvas.current!;
-    drag.current = undefined;
+    // 右键按下即冻结，后续拖动仍属于同一次手势。
+    if (!shot || !drag.current?.quick) drag.current = undefined;
     if (shot) {
       el.width = shot.source.width;
       el.height = shot.source.height;
@@ -173,6 +174,11 @@ export function AndroidDesk({ focus, notify }: Props) {
     const el = e.currentTarget;
     return point(el.getBoundingClientRect(), el.width, el.height, e.clientX, e.clientY);
   }
+  function cancelRegion() {
+    setRegion(undefined);
+    if (region?.quick) freeze(undefined);
+    else if (shot) paint(canvas.current!, shot.base, shot.marks);
+  }
   function gesture(e: PointerEvent<HTMLCanvasElement>, finish: boolean) {
     const current = drag.current;
     if (!current || current.id !== e.pointerId) return;
@@ -180,23 +186,21 @@ export function AndroidDesk({ focus, notify }: Props) {
     const end = position(e);
     if (finish) drag.current = undefined;
     if (shot) {
-      const mark = { kind: tool, start, end, text: tool === "文字" ? label : "" };
+      const coords =
+        tool === "框选" ? regionBounds(start, end, shot.source.width, shot.source.height) : { start, end };
+      const mark = { kind: tool, ...coords, text: tool === "文字" ? label : "" };
       const marks = [...shot.marks, mark];
       paint(e.currentTarget, shot.base, marks);
       if (finish && tool === "框选") {
         const bounds = e.currentTarget.parentElement!.getBoundingClientRect();
-        if (Math.abs(start.x - end.x) < 4 || Math.abs(start.y - end.y) < 4) {
-          paint(e.currentTarget, shot.base, shot.marks);
-          notify("拖出一个矩形，再写批注");
-          return;
-        }
         setRegion({
           mark,
+          quick: current.quick,
           x: Math.max(5, Math.min(bounds.width - 242, e.clientX - bounds.left)),
           y: Math.max(5, Math.min(bounds.height - 136, e.clientY - bounds.top + 10)),
         });
       } else if (finish) freeze({ ...shot, marks });
-    } else if (finish) {
+    } else if (finish && !current.quick) {
       const ms = Math.round(performance.now() - time);
       const tap = Math.hypot(start.x - end.x, start.y - end.y) < 12 && ms < 500;
       void send(
@@ -295,20 +299,27 @@ export function AndroidDesk({ focus, notify }: Props) {
             ref={canvas}
             aria-label="安卓画面"
             style={{ display: shot || ready ? "block" : "none", cursor: shot ? "crosshair" : "pointer" }}
+            onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => {
-              if (region || !e.isPrimary || e.button !== 0 || (!shot && disabled)) return;
-              if (shot && tool === "文字" && !label.trim()) {
+              if (region || !e.isPrimary || (e.button !== 0 && e.button !== 2) || (!shot && disabled)) return;
+              const quick = e.button === 2 && !shot;
+              if (e.button === 2) {
+                e.preventDefault();
+                if (quick) capture();
+                else setTool("框选");
+              } else if (shot && tool === "文字" && !label.trim()) {
                 notify("先输入标注文字");
                 return;
               }
               e.currentTarget.setPointerCapture(e.pointerId);
-              drag.current = { start: position(e), time: performance.now(), id: e.pointerId };
+              drag.current = { start: position(e), time: performance.now(), id: e.pointerId, quick };
             }}
             onPointerMove={(e) => gesture(e, false)}
             onPointerUp={(e) => gesture(e, true)}
             onPointerCancel={(e) => {
+              if (drag.current?.quick) freeze(undefined);
+              else if (shot) paint(e.currentTarget, shot.base, shot.marks);
               drag.current = undefined;
-              if (shot) paint(e.currentTarget, shot.base, shot.marks);
             }}
           />
           {region && shot && (
@@ -316,10 +327,7 @@ export function AndroidDesk({ focus, notify }: Props) {
               className="ad-pop"
               style={{ left: region.x, top: region.y }}
               onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  setRegion(undefined);
-                  paint(canvas.current!, shot.base, shot.marks);
-                }
+                if (e.key === "Escape") cancelRegion();
               }}
               onSubmit={(e) => {
                 e.preventDefault();
@@ -339,13 +347,7 @@ export function AndroidDesk({ focus, notify }: Props) {
               />
               <div className="ph-row">
                 <button className="primary">添加批注</button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRegion(undefined);
-                    paint(canvas.current!, shot.base, shot.marks);
-                  }}
-                >
+                <button type="button" onClick={cancelRegion}>
                   取消
                 </button>
               </div>
@@ -365,9 +367,13 @@ export function AndroidDesk({ focus, notify }: Props) {
           {!shot ? (
             <>
               <h2>{device?.model || "设备调试"}</h2>
-              <small>{ready ? device?.serial + " · 连续截图预览" : "选择设备后可点击、长按和滑动"}</small>
-              <button className="primary" disabled={!ready} onClick={capture}>
-                <Camera20Regular /> 框选批注　Ctrl + Shift + S
+              <small>
+                {ready
+                  ? "左键操作手机，右键点一下就能写批注。拖动右键可框选。"
+                  : "选择设备后可点击、长按和滑动"}
+              </small>
+              <button className="primary" disabled={!ready} onClick={capture} title="Ctrl + Shift + S">
+                <Camera20Regular /> 批注
               </button>
               <div className="ph-row">
                 <button disabled={disabled} onClick={() => send({ kind: "back" })}>
@@ -433,7 +439,7 @@ export function AndroidDesk({ focus, notify }: Props) {
                   撤销
                 </button>
               </div>
-              {tool === "框选" && <small>在画面上拖出矩形，直接写批注。按 Enter 添加。</small>}
+              {tool === "框选" && <small>点一下要改的地方，或拖出一个框。</small>}
               {shot.marks
                 .filter((m) => m.kind === "框选")
                 .map((m, i) => (
