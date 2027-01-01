@@ -1,5 +1,21 @@
 import { test, expect } from "vitest";
-import { point, feedback, changeProject, annotatedText } from "./model/android";
+import { point, feedback, changeProject, annotatedText, regionBounds } from "./model/android";
+
+test("点一下自动框出附近区域，拖动则保留选区", () => {
+  // 场景：单击或手抖时自动框出目标，靠边不越界，主动拖动时保留实际起止点
+  expect(regionBounds({ x: 500, y: 600 }, { x: 502, y: 601 }, 1000, 2000)).toEqual({
+    start: { x: 420, y: 560 },
+    end: { x: 580, y: 640 },
+  });
+  expect(regionBounds({ x: 0, y: 1999 }, { x: 0, y: 1999 }, 1000, 2000)).toEqual({
+    start: { x: 0, y: 1959 },
+    end: { x: 80, y: 1999 },
+  });
+  expect(regionBounds({ x: 800, y: 600 }, { x: 350, y: 80 }, 1000, 2000)).toEqual({
+    start: { x: 800, y: 600 },
+    end: { x: 350, y: 80 },
+  });
+});
 test("从新项目进入时旧截图归原项目", () => {
   // 场景：从乙详情进入，保留甲截图，按项目编号隔离同名记录（issue #032）
   const shot = { projectId: "p4", id: "a" };

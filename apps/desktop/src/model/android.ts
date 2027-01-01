@@ -19,6 +19,23 @@ export function changeProject<T extends { projectId: string; id: string }>(
   return { shot: undefined, history: [shot, ...history.filter((item) => item.id !== shot.id)].slice(0, 6) };
 }
 
+export function regionBounds(start: Point, end: Point, width: number, height: number) {
+  const unit = Math.min(width, height);
+  const radius = Math.max(1, Math.round(unit * 0.04));
+  const thinX = Math.abs(end.x - start.x) < Math.max(4, unit * 0.012);
+  const thinY = Math.abs(end.y - start.y) < Math.max(4, unit * 0.012);
+  return {
+    start: {
+      x: thinX ? Math.max(0, start.x - 2 * radius) : start.x,
+      y: thinY ? Math.max(0, start.y - radius) : start.y,
+    },
+    end: {
+      x: thinX ? Math.min(width - 1, start.x + 2 * radius) : end.x,
+      y: thinY ? Math.min(height - 1, start.y + radius) : end.y,
+    },
+  };
+}
+
 export function annotatedText(note: string, marks: Mark[]) {
   const regions = marks
     .filter((m) => m.kind === "框选")
