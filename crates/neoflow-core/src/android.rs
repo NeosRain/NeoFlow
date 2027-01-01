@@ -1,4 +1,5 @@
 //! 本机 Android 工作台。只对用户选中的这次 ADB 连接操作。
+pub mod stream;
 use serde::{Deserialize, Serialize};
 use std::process::Command;
 
@@ -10,7 +11,7 @@ pub struct Device {
     pub transport: u64,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Target {
     serial: String,
     transport: u64,

@@ -60,6 +60,50 @@ async fn android_agent(
     .await
 }
 
+use android::stream::Streams;
+
+#[tauri::command]
+async fn android_stream_start(
+    home: State<'_, Home>,
+    streams: State<'_, Streams>,
+    target: android::Target,
+    id: String,
+) -> Result<(), String> {
+    let streams = streams.inner().clone();
+    blocking(home, move |h| streams.start(h, target, id)).await
+}
+
+#[tauri::command]
+async fn android_stream_read(
+    streams: State<'_, Streams>,
+    id: String,
+) -> Result<tauri::ipc::Response, String> {
+    let streams = streams.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || streams.read(&id).map(tauri::ipc::Response::new))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn android_stream_write(
+    streams: State<'_, Streams>,
+    id: String,
+    data: Vec<u8>,
+) -> Result<(), String> {
+    let streams = streams.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || streams.write(&id, &data))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn android_stream_stop(streams: State<'_, Streams>, id: String) -> Result<(), String> {
+    let streams = streams.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || streams.stop(&id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn android_devices(home: State<'_, Home>) -> Result<Vec<android::Device>, String> {
     blocking(home, |_| android::devices()).await
@@ -830,6 +874,7 @@ pub fn main() {
             }
         }))
         .manage(home)
+        .manage(Streams::default())
         .setup(move |app| {
             #[cfg(windows)]
             if let Err(e) = neoflow_core::setup::ensure_protocol(&exe) {
@@ -896,6 +941,10 @@ pub fn main() {
             set_category,
             set_tags,
             open_project,
+            android_stream_start,
+            android_stream_read,
+            android_stream_write,
+            android_stream_stop,
             android_devices,
             android_agent,
             android_frame,
